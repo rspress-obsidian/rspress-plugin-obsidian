@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
 import { build } from "@rspress/core";
-import { markdown } from "../../dist/index.js";
 
 // End-to-end check of the real Rspress build output. Opt-in: build the docs
 // first (`bun run docs:build`), then run
@@ -201,6 +200,10 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 		const docs = path.join(root, "docs");
 		const outDir = path.join(root, "out");
 		try {
+			// Loaded here, by computed path: `dist/` does not exist yet when CI
+			// type-checks and runs the unit tests.
+			const entry = path.resolve(import.meta.dir, "..", "..", "dist", "index.js");
+			const { markdown } = (await import(entry)) as typeof import("../../src/index.js");
 			fs.mkdirSync(docs);
 			fs.writeFileSync(path.join(root, "rspress.config.ts"), "");
 			fs.writeFileSync(path.join(docs, "index.md"), "# Home\n\nWelcome.\n");
