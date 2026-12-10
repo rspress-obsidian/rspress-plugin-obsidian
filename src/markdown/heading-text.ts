@@ -27,6 +27,8 @@ const MARKUP_CHARACTERS = /[[\]*_~`<>$=%\\&!{]/;
 const EXPLICIT_ID = /\s*\\?\{#([^{}]*)\}\s*$/;
 const COMMENT = /%%[\s\S]*?(?:%%|$)/g;
 const PLACEHOLDER = /\uE000(\d+)\uE001/g;
+/** Keeps `1. Intro` or `- x` from being parsed as a list instead of heading text. */
+const INLINE_GUARD = "\uE002 ";
 
 export interface HeadingText {
 	/** Plain text of the heading as rendered, before slugging. */
@@ -101,8 +103,9 @@ export function parseHeadingText(markdown: string): HeadingText {
 	);
 	source = source.replace(HIGHLIGHT_PATTERN, "$1");
 
-	const tree = inlineParser.parse(source);
-	const text = collectText(tree).replace(PLACEHOLDER, (_match, index: string) => {
+	const tree = inlineParser.parse(`${INLINE_GUARD}${source}`);
+	const rendered = collectText(tree).slice(INLINE_GUARD.length);
+	const text = rendered.replace(PLACEHOLDER, (_match, index: string) => {
 		return parked[Number(index)] ?? "";
 	});
 	return { text: text.trim(), explicitId };
