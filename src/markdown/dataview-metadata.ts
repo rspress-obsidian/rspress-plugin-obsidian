@@ -461,6 +461,197 @@ function tagsInText(text: string): string[] {
 	return tags;
 }
 
+function copyFrontmatter(
+	frontmatter: Record<string, unknown>,
+	pageFields: FieldGroups,
+): Record<string, unknown> {
+	const copies = new WeakMap<object, unknown>();
+	const active = new WeakSet<object>();
+	const copy: Record<string, unknown> = {};
+	for (const [key, value] of Object.entries(frontmatter)) {
+		const normalized = normalizeFrontmatterValue(value, copies, active);
+		copy[key] = normalized;
+		addField(pageFields, key, normalized);
+	}
+	return copy;
+}
+
+/** The inline fields of a line outside any list, or else its full-line field. */
+function addLineFields(fields: FieldGroups, line: string): void {
+	if (line.length > 32_768 || !line.includes("::")) return;
+	const trimmed = line.trim();
+	const inline = extractInlineFields(trimmed);
+	if (inline.length > 0) {
+		for (const field of inline) addField(fields, field.key, parseInlineValue(field.value));
+		return;
+	}
+	const full = extractFullLineField(trimmed);
+	if (full) addField(fields, full.key, parseInlineValue(full.value));
+}
+
+/** A line without its block quote markers, and how deeply it was quoted. */
+function unquoteLine(raw: string): { line: string; depth: number } {
+	const quote = /^((?:[ \t]*>)*)/.exec(raw)?.[1] ?? "";
+	const depth = (quote.match(/>/g) ?? []).length;
+	const line = raw.slice(quote.length);
+	return { depth, line: depth > 0 && line.startsWith(" ") ? line.slice(1) : line };
+}
+
+/**
+ * Walks a note's lines, collecting its list items and the fields written
+ * outside them.
+ */
+class ListScanner {
+	/** Every list item, in the order it opened. */
+	readonly items: OpenItem[] = [];
+	private readonly open: OpenItem[] = [];
+	private quoteDepth = 0;
+	private previousBlank = true;
+	private section: string | undefined;
+
+	constructor(
+		private readonly filePath: string,
+		private readonly pageFields: FieldGroups,
+	) {}
+
+	/** A frontmatter or fenced line: it ends any open list. */
+	interrupt(): void {
+		this.open.length = 0;
+		this.previousBlank = true;
+	}
+
+	read(raw: string, index: number): void {
+		const { line, depth } = unquoteLine(raw);
+		if (depth !== this.quoteDepth) {
+			this.open.length = 0;
+			this.quoteDepth = depth;
+		}
+		if (line.trim() === "") {
+			this.previousBlank = true;
+			return;
+		}
+		if (this.readHeading(line)) return;
+		if (THEMATIC_BREAK.test(line)) {
+			this.interrupt();
+			return;
+		}
+		if (!this.readItem(line, index) && !this.readContinuation(line, index)) {
+			this.open.length = 0;
+			addLineFields(this.pageFields, line);
+		}
+		this.previousBlank = false;
+	}
+
+	private readHeading(line: string): boolean {
+		const heading = HEADING.exec(line);
+		if (!heading) return false;
+		this.open.length = 0;
+		this.section = (heading[2] ?? "").trim();
+		addLineFields(this.pageFields, line);
+		this.previousBlank = false;
+		return true;
+	}
+
+	private readItem(line: string, index: number): boolean {
+		const match = LIST_ITEM.exec(line);
+		if (!match) return false;
+		const indent = columnWidth(match[1] ?? "");
+		const symbol = match[2] ?? "-";
+		const spacing = columnWidth(match[3] ?? " ");
+		const contentIndent = indent + symbol.length + (spacing > 4 ? 1 : spacing);
+		while ((this.open.at(-1)?.contentIndent ?? 0) > indent) this.open.pop();
+		const entry = this.createItem(symbol, match[4] ?? "", index, contentIndent);
+		this.open.push(entry);
+		this.items.push(entry);
+		return true;
+	}
+
+	private createItem(
+		symbol: string,
+		source: string,
+		index: number,
+		contentIndent: number,
+	): OpenItem {
+		const parent = this.open.at(-1);
+		const box = TASK_BOX.exec(source);
+		const status = box?.[1];
+		const text = box ? (box[2] ?? "") : source;
+		const item: DataviewListItem = {
+			text: "",
+			line: index,
+			lineCount: 1,
+			path: this.filePath,
+			fields: {},
+			symbol,
+			children: [],
+			tags: [],
+			...(parent ? { parent: parent.item.line } : {}),
+			...(this.section !== undefined ? { section: this.section } : {}),
+			...(status !== undefined ? { status } : {}),
+		};
+		parent?.item.children.push(index);
+		return { item, contentIndent, textLines: [text.trim()] };
+	}
+
+	/**
+	 * Right after item text a line continues it lazily, as in CommonMark; after
+	 * a blank line it is a paragraph of the deepest item it is indented under,
+	 * and closes the items nested deeper than that.
+	 */
+	private readContinuation(line: string, index: number): boolean {
+		if (this.open.length === 0 || BLOCK_START.test(line)) return false;
+		const indent = columnWidth(/^[ \t]*/.exec(line)?.[0] ?? "");
+		const owner = this.previousBlank
+			? this.open.findLastIndex((entry) => entry.contentIndent <= indent)
+			: this.open.length - 1;
+		const entry = this.open[owner];
+		if (!entry) return false;
+		this.open.length = owner + 1;
+		entry.textLines.push(line.trim());
+		entry.item.lineCount = index - entry.item.line + 1;
+		return true;
+	}
+}
+
+/** Fill in an item's text, fields and tags once all its lines are known. */
+function finalizeItem({ item, textLines }: OpenItem, pageFields: FieldGroups): void {
+	item.text = textLines.join("\n");
+	const flat = textLines.join(" ");
+	const itemFields: FieldGroups = new Map();
+	const isTask = item.status !== undefined;
+	for (const field of extractInlineFields(flat, true, isTask)) {
+		addField(itemFields, field.key, parseInlineValue(field.value));
+	}
+	if (!isTask && itemFields.size === 0) {
+		const full = extractFullLineField(flat);
+		if (full) addField(itemFields, full.key, parseInlineValue(full.value));
+	}
+	item.fields = finalizeFields(itemFields);
+	item.tags = tagsInText(flat);
+	if (!isTask) mergeFieldGroups(pageFields, itemFields);
+}
+
+function asTask(item: DataviewListItem): DataviewTask {
+	const status = item.status ?? " ";
+	const completed = status === "x" || status === "X";
+	return Object.assign(item, { status, completed, fullyCompleted: completed });
+}
+
+/** A task is fully completed only when every task nested under it is. */
+function markIncompleteAncestors(tasks: DataviewTask[], lists: DataviewListItem[]): void {
+	const byLine = new Map(lists.map((item) => [item.line, item]));
+	const taskByLine = new Map(tasks.map((task) => [task.line, task]));
+	for (const task of tasks) {
+		if (task.completed) continue;
+		let parentLine = task.parent;
+		while (parentLine !== undefined) {
+			const ancestor = taskByLine.get(parentLine);
+			if (ancestor) ancestor.fullyCompleted = false;
+			parentLine = byLine.get(parentLine)?.parent;
+		}
+	}
+}
+
 /**
  * Index a note's Dataview metadata: frontmatter properties and inline fields
  * (as `fields`, raw keys plus canonical ones), and its list items and tasks.
@@ -477,174 +668,22 @@ export function extractDataviewMetadata(
 	lists: DataviewListItem[];
 } {
 	const pageFields: FieldGroups = new Map();
-	const copies = new WeakMap<object, unknown>();
-	const active = new WeakSet<object>();
-	const frontmatterCopy: Record<string, unknown> = {};
-	for (const [key, value] of Object.entries(frontmatter)) {
-		const normalized = normalizeFrontmatterValue(value, copies, active);
-		frontmatterCopy[key] = normalized;
-		addField(pageFields, key, normalized);
-	}
+	const frontmatterCopy = copyFrontmatter(frontmatter, pageFields);
 
 	const lines = markdown.split(/\r?\n/);
 	// The shared boundary rule, not a third copy of it: a note opening on a
 	// thematic break with no closing `---` is content, not endless frontmatter.
 	const isContent = getContentLineFlags(lines);
-	const open: OpenItem[] = [];
-	const finished: OpenItem[] = [];
-	let quoteDepth = 0;
-	let previousBlank = true;
-	let section: string | undefined;
-
-	const parseContentLine = (line: string) => {
-		if (line.length > 32_768 || !line.includes("::")) return;
-		const trimmed = line.trim();
-		const inline = extractInlineFields(trimmed);
-		if (inline.length > 0) {
-			for (const field of inline) addField(pageFields, field.key, parseInlineValue(field.value));
-			return;
-		}
-		const full = extractFullLineField(trimmed);
-		if (full) addField(pageFields, full.key, parseInlineValue(full.value));
-	};
-
-	for (let index = 0; index < lines.length; index += 1) {
-		const raw = lines[index] ?? "";
-		if (!isContent[index]) {
-			open.length = 0;
-			previousBlank = true;
-			continue;
-		}
-		const quote = /^((?:[ \t]*>)*)/.exec(raw)?.[1] ?? "";
-		const depth = (quote.match(/>/g) ?? []).length;
-		let line = raw.slice(quote.length);
-		if (depth > 0 && line.startsWith(" ")) line = line.slice(1);
-		if (depth !== quoteDepth) {
-			open.length = 0;
-			quoteDepth = depth;
-		}
-		if (line.trim() === "") {
-			previousBlank = true;
-			continue;
-		}
-
-		const heading = HEADING.exec(line);
-		if (heading) {
-			open.length = 0;
-			section = (heading[2] ?? "").trim();
-			parseContentLine(line);
-			previousBlank = false;
-			continue;
-		}
-		if (THEMATIC_BREAK.test(line)) {
-			open.length = 0;
-			previousBlank = true;
-			continue;
-		}
-
-		const listMatch = LIST_ITEM.exec(line);
-		if (listMatch) {
-			const indent = columnWidth(listMatch[1] ?? "");
-			const symbol = listMatch[2] ?? "-";
-			const spacing = columnWidth(listMatch[3] ?? " ");
-			const contentIndent = indent + symbol.length + (spacing > 4 ? 1 : spacing);
-			while (open.length > 0 && (open[open.length - 1]?.contentIndent ?? 0) > indent) open.pop();
-			const parent = open[open.length - 1];
-			let text = listMatch[4] ?? "";
-			let status: string | undefined;
-			const box = TASK_BOX.exec(text);
-			if (box) {
-				status = box[1];
-				text = box[2] ?? "";
-			}
-			const item: DataviewListItem = {
-				text: "",
-				line: index,
-				lineCount: 1,
-				path: filePath,
-				fields: {},
-				symbol,
-				children: [],
-				tags: [],
-				...(parent ? { parent: parent.item.line } : {}),
-				...(section !== undefined ? { section } : {}),
-				...(status !== undefined ? { status } : {}),
-			};
-			parent?.item.children.push(index);
-			const entry: OpenItem = { item, contentIndent, textLines: [text.trim()] };
-			open.push(entry);
-			finished.push(entry);
-			previousBlank = false;
-			continue;
-		}
-
-		const indent = columnWidth(/^[ \t]*/.exec(line)?.[0] ?? "");
-		if (open.length > 0 && !BLOCK_START.test(line)) {
-			// Right after item text a line continues it lazily, as in CommonMark;
-			// after a blank line it is a paragraph of the deepest item it is
-			// indented under, and closes the items nested deeper than that.
-			let owner = previousBlank ? -1 : open.length - 1;
-			if (previousBlank) {
-				for (let at = open.length - 1; at >= 0; at -= 1) {
-					if ((open[at]?.contentIndent ?? 0) <= indent) {
-						owner = at;
-						break;
-					}
-				}
-			}
-			const entry = open[owner];
-			if (entry) {
-				open.length = owner + 1;
-				entry.textLines.push(line.trim());
-				entry.item.lineCount = index - entry.item.line + 1;
-				previousBlank = false;
-				continue;
-			}
-		}
-		open.length = 0;
-		parseContentLine(line);
-		previousBlank = false;
+	const scanner = new ListScanner(filePath, pageFields);
+	for (const [index, line] of lines.entries()) {
+		if (isContent[index]) scanner.read(line, index);
+		else scanner.interrupt();
 	}
 
-	const lists: DataviewListItem[] = [];
-	const tasks: DataviewTask[] = [];
-	const byLine = new Map<number, DataviewListItem>();
-	const taskByLine = new Map<number, DataviewTask>();
-	for (const { item, textLines } of finished) {
-		item.text = textLines.join("\n");
-		const flat = textLines.join(" ");
-		const itemFields: FieldGroups = new Map();
-		const isTask = item.status !== undefined;
-		for (const field of extractInlineFields(flat, true, isTask)) {
-			addField(itemFields, field.key, parseInlineValue(field.value));
-		}
-		if (!isTask && itemFields.size === 0) {
-			const full = extractFullLineField(flat);
-			if (full) addField(itemFields, full.key, parseInlineValue(full.value));
-		}
-		item.fields = finalizeFields(itemFields);
-		item.tags = tagsInText(flat);
-		if (!isTask) mergeFieldGroups(pageFields, itemFields);
-		byLine.set(item.line, item);
-		if (isTask) {
-			const status = item.status ?? " ";
-			const completed = status === "x" || status === "X";
-			const task = Object.assign(item, { status, completed, fullyCompleted: completed });
-			tasks.push(task);
-			taskByLine.set(task.line, task);
-		}
-		lists.push(item);
-	}
-	// A task is fully completed only when every task nested under it is.
-	for (const task of tasks) {
-		if (task.completed) continue;
-		let parentLine = task.parent;
-		while (parentLine !== undefined) {
-			const ancestor = taskByLine.get(parentLine);
-			if (ancestor) ancestor.fullyCompleted = false;
-			parentLine = byLine.get(parentLine)?.parent;
-		}
-	}
+	for (const entry of scanner.items) finalizeItem(entry, pageFields);
+	const lists = scanner.items.map((entry) => entry.item);
+	const tasks = lists.filter((item) => item.status !== undefined).map(asTask);
+	markIncompleteAncestors(tasks, lists);
 
 	const fields = finalizeFields(pageFields);
 	frontmatterByFields.set(fields, frontmatterCopy);
