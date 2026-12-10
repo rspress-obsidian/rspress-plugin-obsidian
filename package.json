@@ -172,6 +172,10 @@
 			"optional": true
 		}
 	},
+	"overrides": {
+		"@xmldom/xmldom": "^0.9.12",
+		"compression": "^1.8.2"
+	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.10",
 		"@excalidraw/excalidraw": "^0.18.1",
