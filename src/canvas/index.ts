@@ -47,8 +47,8 @@ import type {
 	CanvasFileKind,
 	CanvasLink,
 	CanvasNode,
-	CanvasPluginOptions,
 	CanvasResolvedFile,
+	RspressPluginCanvasOptions,
 } from "./types.js";
 import { canvasLinkKey, normalizeAssetKey } from "./utils/asset-key.js";
 import { normalizeSiteBase } from "./utils/base.js";
@@ -475,12 +475,12 @@ export type {
 	CanvasLinks,
 	CanvasNode,
 	CanvasNodeData,
-	CanvasPluginOptions,
 	CanvasResolvedFile,
 	CanvasTextData,
 	EdgeEnd,
 	NodeSide,
 	NodeType,
+	RspressPluginCanvasOptions,
 } from "./types.js";
 export { renderMarkdown, sanitizeUrl } from "./utils/markdown.js";
 export { resolveFileRoute } from "./utils/resolver.js";
@@ -639,10 +639,10 @@ async function scanBoards(
  * rebuilt on every build.
  *
  * @param options - Vault location, route and scan filters, viewer behaviour;
- *   all fields optional. See {@link CanvasPluginOptions} for details.
+ *   all fields optional. See {@link RspressPluginCanvasOptions} for details.
  * @returns An {@link RspressPlugin} ready to append to `plugins:`.
  */
-export function canvas(options?: CanvasPluginOptions): RspressPlugin {
+export function canvas(options?: RspressPluginCanvasOptions): RspressPlugin {
 	const resolvedOptions = {
 		// Deferred to `addPages`: the plugin factory runs while the config is
 		// being assembled, before Rspress's content root is known. See the

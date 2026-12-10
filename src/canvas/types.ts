@@ -144,7 +144,7 @@ export interface CanvasData {
 	problems?: string[];
 }
 
-export interface CanvasPluginOptions {
+export interface RspressPluginCanvasOptions {
 	/**
 	 * Root directory scanned for `.canvas` files; also the base every vault
 	 * path (`node.file`, asset references, card links) is resolved and
