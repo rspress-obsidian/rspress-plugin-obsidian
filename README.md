@@ -99,6 +99,8 @@ export default defineConfig({
         enableCallouts: true,
         enableBacklinks: true,
         enableDefaultStyles: true, // the stylesheet the above two need
+        // An unresolved [[link]] fails the build. While you fix yours:
+        // onBrokenLink: "warn",
       }),
       canvas({ routePrefix: "/canvas" }),
       graphview(),
