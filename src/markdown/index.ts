@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import fs from "node:fs/promises";
+import fs, { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { RspressPlugin } from "@rspress/core";
 import { deferInvalidationPlugin } from "../dev-invalidation.js";
@@ -36,7 +36,9 @@ import {
 	mergeBuilderConfigs,
 	type PluginBuildContext,
 } from "./obsidian-plugins/index.js";
+import { rewriteOutline } from "./outline.js";
 import { cleanPageDescription } from "./page-description.js";
+import { cleanFrontmatterText, remarkCleanPageMeta } from "./page-meta-comments.js";
 import { pathUnderRoot } from "./path-containment.js";
 import { publicDirectoryPlugin } from "./public-dir.js";
 import { rehypeRawForMdx } from "./rehype-raw-mdx.js";
@@ -44,7 +46,7 @@ import { remarkWikilink } from "./remark-wikilink.js";
 import { isPluginOwnedMarkdownDestination } from "./render/markdown-links.js";
 import { clearTransclusionCache } from "./render/transclusion.js";
 import { generateTagPages } from "./tag-pages.js";
-import { remarkCleanPageTitle, withoutComments } from "./title-comments.js";
+import { replacementSidebarTitle } from "./title-comments.js";
 import type {
 	RemarkPluginFactory,
 	RemarkWikiLinkPluginOptions,
@@ -179,51 +181,6 @@ function localesOf(config: LocaleConfig): DocsRouteLocales {
 		version: config.multiVersion?.default || undefined,
 		versions: config.multiVersion?.versions ?? [],
 	};
-}
-
-/** Headings whose rendered text differs from what Rspress's outline shows. */
-const OBSIDIAN_HEADING_SYNTAX = /\[\[|%%|==|\$/;
-
-/**
- * Rewrite a page's outline (and H1-derived title) to match the rendered page.
- *
- * Rspress builds the outline from its own parse of the source before any
- * plugin runs, so `## Using [[api|the API]]` was listed as raw syntax with an
- * id no element carries. The ids are recomputed with the same per-page
- * allocation the rendered headings use; the text is replaced only where
- * Obsidian syntax made it differ, so ordinary inline markdown in the outline
- * is left as Rspress renders it. Entries are paired by position with the
- * top-level `h2`–`h4` headings Rspress lists; when the two disagree on how many
- * there are, the outline is left alone rather than mislabelled.
- */
-function rewriteOutline(page: {
-	toc: Array<{ id: string; text: string; depth: number }>;
-	title?: string;
-	frontmatter?: Record<string, unknown>;
-	_flattenContent?: string;
-}): void {
-	const raw = page._flattenContent ?? "";
-	if (!raw) return;
-	const source = hasComments(raw) ? blankCommentRanges(raw, findCommentRanges(raw)) : raw;
-	const lines = source.split(/\r?\n/);
-	const headings = scanPageHeadings(lines, getContentLineFlags(lines));
-	const outline = headings.filter((h) => h.topLevel && h.depth >= 2 && h.depth <= 4);
-	if (outline.length === page.toc.length) {
-		page.toc.forEach((entry, position) => {
-			const heading = outline[position];
-			if (!heading) return;
-			entry.id = heading.id;
-			if (OBSIDIAN_HEADING_SYNTAX.test(heading.source)) entry.text = heading.text;
-		});
-	}
-	const h1 = headings.find((h) => h.topLevel && h.depth === 1);
-	if (
-		h1 &&
-		typeof page.frontmatter?.title !== "string" &&
-		OBSIDIAN_HEADING_SYNTAX.test(h1.source)
-	) {
-		page.title = h1.text;
-	}
 }
 
 /**
@@ -453,6 +410,9 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		},
 	];
 
+	// Auto-sidebar titles to swap out, by file key; filled once routes are known.
+	const sidebarTitles = new Map<string, string>();
+
 	const plugin: RspressPlugin = {
 		name: "rspress-plugin-obsidian:markdown",
 
@@ -479,7 +439,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			{
 				plugins: [
 					deferInvalidationPlugin,
-					markdownCopyCommentsPlugin,
+					markdownCopyCommentsPlugin(sidebarTitles),
 					publicDirectoryPlugin("rspress-plugin-obsidian:assets", assetStagingDir),
 					...(katexMath ? [katexStylesheetPlugin()] : []),
 				],
@@ -495,7 +455,10 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		// `extendPageData` cleans below.
 		async modifySearchIndexData(pages, isProd) {
 			// First, while every page still has the source it was extracted from.
-			for (const page of pages) cleanPageDescription(page);
+			for (const page of pages) {
+				cleanFrontmatterText(page);
+				cleanPageDescription(page);
+			}
 			for (const page of pages) {
 				const content = page.content ?? "";
 				if (!hasComments(content)) continue;
@@ -509,7 +472,6 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			}
 			for (const page of pages) {
 				rewriteOutline(page);
-				page.title = withoutComments(page.title);
 				titleUntitledVaultPage(page);
 			}
 			for (const feature of features) await feature.modifySearchIndexData?.(pages, isProd);
@@ -521,12 +483,12 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		// too. With the search index disabled Rspress records no toc offsets and
 		// leaves `content` empty, so the flattened source stands in.
 		async extendPageData(pageData, isProd) {
+			cleanFrontmatterText(pageData);
 			const source = pageData.content || pageData._flattenContent || "";
 			if (hasComments(source)) {
 				pageData.toc = filterCommentedToc(pageData.toc, source);
 			}
 			rewriteOutline(pageData);
-			pageData.title = withoutComments(pageData.title);
 			titleUntitledVaultPage(pageData);
 			for (const feature of features) await feature.extendPageData?.(pageData, isProd);
 
@@ -638,6 +600,22 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 					routeService.routeData.delete(routePath);
 				}
 			}
+			sidebarTitles.clear();
+			await Promise.all(
+				[...routeService.routeData.values()].map(async ({ routeMeta }) => {
+					const file = routeMeta?.absolutePath;
+					if (!file || !docsRoot || !/\.mdx?$/.test(file)) return;
+					const name = path.basename(file, path.extname(file));
+					const title = replacementSidebarTitle(
+						// A route another plugin added may have no file to read.
+						await readFile(file, "utf-8").catch(() => ""),
+						name,
+					);
+					if (title === undefined) return;
+					const key = path.relative(docsRoot, file).replaceAll("\\", "/");
+					sidebarTitles.set(key.replace(/\.mdx?$/, ""), title);
+				}),
+			);
 		},
 
 		async addPages(config: { root?: string; plugins?: readonly unknown[] }): Promise<VaultPage[]> {
@@ -704,7 +682,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 				...(katexMath ? [KATEX_STYLESHEET_COMPONENT_PATH] : []),
 				...features.flatMap((feature) => feature.globalComponents?.() ?? []),
 			],
-			remarkPlugins: [remarkPluginTuple, remarkCleanPageTitle],
+			remarkPlugins: [remarkPluginTuple, remarkCleanPageMeta],
 			rehypePlugins: [[rehypeRawForMdx, { getSiteBase: () => siteBase }]],
 		},
 	};

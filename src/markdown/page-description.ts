@@ -50,10 +50,25 @@ function leadBlocks(tree: Root): RootContent[] {
 	return blocks;
 }
 
+/** Rspress's own rule: a `:::` block is left out, markers alone if unclosed. */
+function stripContainerDirectives(text: string): string {
+	const lines = text.split("\n");
+	const kept: string[] = [];
+	let openedAt = -1;
+	lines.forEach((line, index) => {
+		if (openedAt === -1 && /^\s*:::\s*\w+/.test(line)) openedAt = index;
+		else if (openedAt === -1) kept.push(line);
+		else if (/^\s*:::\s*$/.test(line)) openedAt = -1;
+	});
+	if (openedAt !== -1) kept.push(...lines.slice(openedAt + 1));
+	return kept.join("\n");
+}
+
 function describe(source: string): string {
 	const visible = removeAllComments(source, { fragment: true }).replace(/\r\n/g, "\n");
 	const tree = parseObsidianMarkdown(visible, { enableMath: false });
-	return leadBlocks(tree).map(nodeText).join(" ").replace(/\s+/g, " ").trim();
+	const text = leadBlocks(tree).map(nodeText).join("\n");
+	return stripContainerDirectives(text).replace(/\s+/g, " ").trim();
 }
 
 interface DescribedPage {

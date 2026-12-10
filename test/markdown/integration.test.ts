@@ -211,7 +211,41 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 				path.join(docs, "note.md"),
 				"# Plan %% PRIVATE-title %%\r\n\r\nPublic %% PRIVATE-lead %% words <!-- PRIVATE-html -->.\r\n\r\n## Next <!-- PRIVATE-heading -->\r\n\r\n%%\r\nPRIVATE-block\r\n%%\r\n",
 			);
-			fs.writeFileSync(path.join(docs, "page.mdx"), "# MDX %% PRIVATE-mdx %%\n\nShown.\n");
+			// Each of these once leaked, broke the build, or lost visible text.
+			const pages: Record<string, string[]> = {
+				"page.mdx": ["# MDX %% PRIVATE-mdx %%", "", "Shown."],
+				"headings.md": [
+					"# Headings",
+					"",
+					"## Next %% PRIVATE-toc %%",
+					"",
+					"%%",
+					"## PRIVATE-hidden",
+					"%%",
+				],
+				"retitled.md": ["%%", "# PRIVATE-oldtitle", "", "%%", "", "# Renamed", "", "Body."],
+				"excerpt.md": ["---", 'excerpt: "Shown %% PRIVATE-excerpt %%"', "---", "", "# Excerpt"],
+				"code.md": ["# `%%` syntax", "", "Body."],
+				"tip.md": ["# Tip", "", ":::tip", "Inside.", ":::", "", "Use a == b here."],
+				"literals.mdx": [
+					'export const open = "<!--";',
+					"",
+					"# Literals",
+					"",
+					'<div title="%% kept %%">Visible-after</div>',
+					"",
+					"<div>",
+					"",
+					"    indented %% PRIVATE-indented %%",
+					"",
+					"</div>",
+					"",
+					"Last-line {open}",
+				],
+			};
+			for (const [name, lines] of Object.entries(pages)) {
+				fs.writeFileSync(path.join(docs, name), `${lines.join("\n")}\n`);
+			}
 
 			// As `rspress build` runs: `bun test` sets "test", which adds source maps.
 			const mode = process.env.NODE_ENV;
@@ -233,10 +267,14 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 			// The copies must exist, or the search below proves nothing about them.
 			expect(files).toContain("note.md");
 			expect(files).toContain("llms-full.txt");
-			const leaking = files.filter((name) =>
-				fs.readFileSync(path.join(outDir, name), "utf-8").includes("PRIVATE-"),
-			);
-			expect(leaking).toEqual([]);
+			const read = (name: string) => fs.readFileSync(path.join(outDir, name), "utf-8");
+			// Any case: a heading's anchor id is its text lowercased.
+			expect(files.filter((name) => /private-/i.test(read(name)))).toEqual([]);
+
+			expect(read("code.html")).toMatch(/<title>%% syntax/);
+			expect(read("tip.html")).toContain('content="Use a == b here."');
+			expect(read("literals.md")).toContain("Visible-after");
+			expect(read("literals.md")).toContain("Last-line");
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}

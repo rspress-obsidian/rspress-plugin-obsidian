@@ -23,6 +23,10 @@
 
 import { createHash } from "node:crypto";
 import type { Root } from "mdast";
+import remarkGfm from "remark-gfm";
+import remarkMdx from "remark-mdx";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
 import type { Parent } from "unist";
 import { frontmatterLength, getContentLineFlags } from "../shared/content-flags.js";
 import { slugifyHeading, stripMarkdownFormatting } from "../shared/slug.js";
@@ -60,17 +64,59 @@ const MAY_HOLD_CODE = /`|~~~|\t| {4}/;
 const literalCache = new Map<string, CommentRange[]>();
 const LITERAL_CACHE_SIZE = 16_384;
 
+const mdxParser = unified().use(remarkParse).use(remarkGfm).use(remarkMdx).freeze();
+
+/** MDX nodes whose source is code, so `%%` or `<!--` in it is not a comment. */
+const MDX_CODE = new Set(["mdxjsEsm", "mdxFlowExpression", "mdxTextExpression"]);
+
+/**
+ * Literal ranges of an `.mdx` body: code, ESM, expressions and the opening tag
+ * of a JSX element (its attributes). MDX has no indented code, so a CommonMark
+ * parse would keep a comment indented inside an element. `undefined` when the
+ * source is not valid MDX.
+ */
+function mdxLiteralRanges(body: string): CommentRange[] | undefined {
+	let tree: Root;
+	try {
+		tree = mdxParser.parse(body);
+	} catch {
+		return undefined;
+	}
+	const ranges: CommentRange[] = [];
+	visit(tree, (node) => {
+		const span = offsetsOf(node);
+		if (!span) return;
+		const { type } = node as { type: string };
+		if (type === "code" || type === "inlineCode" || MDX_CODE.has(type)) ranges.push(span);
+		if (type !== "mdxJsxFlowElement" && type !== "mdxJsxTextElement") return;
+		const [first] = (node as unknown as Parent).children;
+		const childStart = first ? offsetsOf(first)?.start : undefined;
+		ranges.push({ start: span.start, end: childStart ?? span.end });
+	});
+	return ranges.sort((a, b) => a.start - b.start);
+}
+
+function markdownLiteralRanges(body: string): CommentRange[] {
+	const ranges: CommentRange[] = [];
+	visit(parseObsidianMarkdown(body, { enableMath: false }), (node) => {
+		if (node.type !== "code" && node.type !== "inlineCode") return;
+		const span = offsetsOf(node);
+		if (span) ranges.push(span);
+	});
+	return ranges;
+}
+
 /**
  * Where a comment delimiter is literal text, sorted and non-overlapping: the
  * frontmatter block (unless `fragment`: a canvas card has none, so a leading
  * `---` pair is two rules), code blocks and code spans.
  */
-function literalRanges(source: string, fragment: boolean): readonly CommentRange[] {
+function literalRanges(source: string, fragment: boolean, mdx = false): readonly CommentRange[] {
 	const frontmatter = fragment ? 0 : frontmatterLength(source);
 	const ranges: CommentRange[] = frontmatter > 0 ? [{ start: 0, end: frontmatter }] : [];
-	if (!MAY_HOLD_CODE.test(source)) return ranges;
+	if (!mdx && !MAY_HOLD_CODE.test(source)) return ranges;
 
-	const key = `${frontmatter}:${createHash("sha1").update(source).digest("base64")}`;
+	const key = `${mdx}:${frontmatter}:${createHash("sha1").update(source).digest("base64")}`;
 	const cached = literalCache.get(key);
 	if (cached) {
 		literalCache.delete(key);
@@ -85,11 +131,9 @@ function literalRanges(source: string, fragment: boolean): readonly CommentRange
 		frontmatter > 0
 			? source.slice(0, frontmatter).replace(/[^\r\n]/g, " ") + source.slice(frontmatter)
 			: source;
-	visit(parseObsidianMarkdown(body, { enableMath: false }), (node) => {
-		if (node.type !== "code" && node.type !== "inlineCode") return;
-		const span = offsetsOf(node);
-		if (span) ranges.push(span);
-	});
+	const found = (mdx ? mdxLiteralRanges(body) : undefined) ?? markdownLiteralRanges(body);
+	// The frontmatter range stays first: the parsed ones all start after it.
+	for (const range of found) ranges.push(range);
 
 	if (literalCache.size >= LITERAL_CACHE_SIZE) {
 		literalCache.delete(literalCache.keys().next().value as string);
@@ -173,11 +217,11 @@ export function findHtmlCommentRanges(source: string, fragment = false): Comment
  * with no frontmatter of its own (a canvas text card), so a leading `---` is a
  * rule.
  */
-export function findCommentRanges(source: string, fragment = false): CommentRange[] {
+export function findCommentRanges(source: string, fragment = false, mdx = false): CommentRange[] {
 	const hasObsidian = source.includes(DELIMITER);
 	const hasHtml = source.includes(HTML_COMMENT_OPEN);
 	if (!hasObsidian && !hasHtml) return [];
-	const literal = literalRanges(source, fragment);
+	const literal = literalRanges(source, fragment, mdx);
 	const obsidian = hasObsidian ? obsidianRanges(source, literal) : [];
 	const html = hasHtml
 		? htmlRanges(obsidian.length > 0 ? blankCommentRanges(source, obsidian) : source, literal)
@@ -338,6 +382,13 @@ export function blankComments(source: string): string {
 	return ranges.length > 0 ? blankCommentRanges(source, ranges) : source;
 }
 
+interface RemoveOptions {
+	from?: number;
+	fragment?: boolean;
+	/** Read code as `.mdx` does. */
+	mdx?: boolean;
+}
+
 /**
  * `source` from offset `from` on, with every `%%` and `<!-- -->` comment cut
  * out, for text that is published as markdown rather than rendered here
@@ -352,11 +403,11 @@ export function blankComments(source: string): string {
  */
 export function removeAllComments(
 	source: string,
-	{ from = 0, fragment = false }: { from?: number; fragment?: boolean } = {},
+	{ from = 0, fragment = false, mdx = false }: RemoveOptions = {},
 ): string {
 	let result = "";
 	let cursor = from;
-	for (const range of findCommentRanges(source, fragment)) {
+	for (const range of findCommentRanges(source, fragment, mdx)) {
 		if (range.end <= cursor) continue;
 		result += source.slice(cursor, Math.max(cursor, range.start));
 		cursor = range.end;

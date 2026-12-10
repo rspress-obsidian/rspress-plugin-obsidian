@@ -25,7 +25,8 @@ const inlineParser = unified().use(remarkParse).use(remarkGfm).freeze();
 const MARKUP_CHARACTERS = /[[\]*_~`<>$=%\\&!{]/;
 /** Rspress's custom-id syntax (`## Title {#custom-id}`), read off the end. */
 const EXPLICIT_ID = /\s*\\?\{#([^{}]*)\}\s*$/;
-const COMMENT = /%%[\s\S]*?(?:%%|$)/g;
+/** A code span (kept), or a `%%` comment (dropped). */
+const CODE_OR_COMMENT = /(`+)[\s\S]*?\1|%%[\s\S]*?(?:%%|$)/g;
 const PLACEHOLDER = /\uE000(\d+)\uE001/g;
 
 export interface HeadingText {
@@ -86,7 +87,7 @@ export function parseHeadingText(markdown: string): HeadingText {
 	const parked: string[] = [];
 	const park = (text: string): string => `\uE000${parked.push(text) - 1}\uE001`;
 
-	source = source.replace(COMMENT, "");
+	source = source.replace(CODE_OR_COMMENT, (match, ticks?: string) => (ticks ? match : ""));
 	let withLinks = "";
 	let cursor = 0;
 	for (const match of findWikilinkMatches(source)) {
