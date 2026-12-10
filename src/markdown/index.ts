@@ -18,17 +18,18 @@ import {
 	type PublishedContentConfig,
 } from "../shared/published-content.js";
 import { type DocsRouteLocales, normalizeFsPath } from "../shared/route-path.js";
+import { buildCommentsPlugin } from "./build-comments.js";
 import {
 	blankCommentRanges,
 	filterCommentedToc,
 	findCommentRanges,
 	hasComments,
+	isMdx,
 } from "./comments.js";
 import { type ContentIndex, getCachedContentIndex } from "./content-index.js";
 import { generateDailyNoteCalendar } from "./daily-notes.js";
 import { scanPageHeadings } from "./heading-text.js";
 import { linkContentIndexes } from "./linked-indexes.js";
-import { markdownCopyCommentsPlugin } from "./markdown-copy-comments.js";
 import { isPluginOwnedImageUrl } from "./media.js";
 import { normalizePluginOptions } from "./normalize-options.js";
 import {
@@ -36,7 +37,7 @@ import {
 	mergeBuilderConfigs,
 	type PluginBuildContext,
 } from "./obsidian-plugins/index.js";
-import { rewriteOutline } from "./outline.js";
+import { rewriteHeadings } from "./outline.js";
 import { cleanPageDescription } from "./page-description.js";
 import { cleanFrontmatterText, remarkCleanPageMeta } from "./page-meta-comments.js";
 import { pathUnderRoot } from "./path-containment.js";
@@ -435,7 +436,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			{
 				plugins: [
 					deferInvalidationPlugin,
-					markdownCopyCommentsPlugin(() => docsRoot),
+					buildCommentsPlugin(() => docsRoot),
 					publicDirectoryPlugin("rspress-plugin-obsidian:assets", assetStagingDir),
 					...(katexMath ? [katexStylesheetPlugin()] : []),
 				],
@@ -458,7 +459,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			for (const page of pages) {
 				const content = page.content ?? "";
 				if (!hasComments(content)) continue;
-				const mdx = page._filepath?.endsWith(".mdx");
+				const mdx = isMdx(page._filepath);
 				const ranges = findCommentRanges(content, false, mdx);
 				if (ranges.length === 0) continue;
 
@@ -468,7 +469,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 				page.toc = filterCommentedToc(page.toc, content, mdx);
 			}
 			for (const page of pages) {
-				rewriteOutline(page);
+				rewriteHeadings(page);
 				titleUntitledVaultPage(page);
 			}
 			for (const feature of features) await feature.modifySearchIndexData?.(pages, isProd);
@@ -483,10 +484,9 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			cleanFrontmatterText(pageData);
 			const source = pageData.content || pageData._flattenContent || "";
 			if (hasComments(source)) {
-				const mdx = pageData._filepath?.endsWith(".mdx");
-				pageData.toc = filterCommentedToc(pageData.toc, source, mdx);
+				pageData.toc = filterCommentedToc(pageData.toc, source, isMdx(pageData._filepath));
 			}
-			rewriteOutline(pageData);
+			rewriteHeadings(pageData);
 			titleUntitledVaultPage(pageData);
 			for (const feature of features) await feature.extendPageData?.(pageData, isProd);
 

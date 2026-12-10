@@ -1,18 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import { cleanSiteDataModule, replacementSidebarTitle, withoutComments } from "./title-comments.js";
+import { cleanSiteDataModule, replacementSidebarTitle } from "./sidebar-comments.js";
 
 const none = () => undefined;
 
-describe("title comments", () => {
-	it("removes both comment styles from a title", () => {
-		expect(withoutComments("Plan %% secret %% <!-- hidden --> 2026")).toBe("Plan 2026");
-		expect(withoutComments("Use `%% literal %%`")).toBe("Use `%% literal %%`");
-	});
-
-	it("leaves a non-string title alone", () => {
-		expect(withoutComments(2024)).toBe(2024);
-	});
-
+describe("sidebar comments", () => {
 	it("cleans entries anywhere in the site data module and keeps the rest", () => {
 		const data = {
 			title: "%% site %%",

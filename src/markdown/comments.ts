@@ -42,6 +42,11 @@ export function hasComments(source: string): boolean {
 	return source.includes(DELIMITER) || source.includes(HTML_COMMENT_OPEN);
 }
 
+/** Whether comment delimiters in this file are read by MDX's rules. */
+export function isMdx(filePath: string | undefined): boolean {
+	return filePath?.endsWith(".mdx") ?? false;
+}
+
 /** A half-open `[start, end)` source range Obsidian hides. */
 export interface CommentRange {
 	start: number;
@@ -514,4 +519,13 @@ export function stripComments(tree: Root, source: string, mdx = false): void {
 		(parent as Parent & { children: unknown[] }).children.splice(index, 1);
 		return index;
 	});
+}
+
+/**
+ * A one-line value the site shows as text (a title, a description) without its
+ * comments. Anything else passes through: YAML may hand over a number or a date.
+ */
+export function withoutComments<T>(value: T): T | string {
+	if (typeof value !== "string" || !hasComments(value)) return value;
+	return removeAllComments(value, { fragment: true }).replace(/\s+/g, " ").trim();
 }

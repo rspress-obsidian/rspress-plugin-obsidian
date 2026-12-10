@@ -2,7 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { markdownCopyCommentsPlugin } from "./markdown-copy-comments.js";
+import { buildCommentsPlugin } from "./build-comments.js";
 
 type Transform = (context: {
 	code: string;
@@ -16,11 +16,11 @@ function registered(docs?: string) {
 	const api = {
 		transform: (descriptor: object, run: Transform) => transforms.push({ descriptor, run }),
 	};
-	markdownCopyCommentsPlugin(() => docs).setup(api as never);
+	buildCommentsPlugin(() => docs).setup(api as never);
 	return transforms;
 }
 
-describe("markdownCopyCommentsPlugin", () => {
+describe("buildCommentsPlugin", () => {
 	it("strips comments from sources of the Markdown-copy build only", () => {
 		const copies = registered()[0];
 		expect(copies?.descriptor).toMatchObject({ environments: ["node_md"], order: "pre" });

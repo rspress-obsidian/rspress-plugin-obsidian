@@ -1,6 +1,5 @@
-import { filterCommentedToc, hasComments } from "./comments.js";
-import { rewriteOutline } from "./outline.js";
-import { withoutComments } from "./title-comments.js";
+import { filterCommentedToc, hasComments, isMdx, withoutComments } from "./comments.js";
+import { rewriteHeadings } from "./outline.js";
 
 /** Frontmatter fields the theme shows as text. */
 const SHOWN_FIELDS = ["title", "description", "excerpt"];
@@ -19,7 +18,7 @@ export function cleanFrontmatterText(page: PageText): void {
 		if (field in frontmatter) frontmatter[field] = withoutComments(frontmatter[field]);
 	}
 	// Rspress copied these two before any hook ran. A title from an `# H1` is
-	// cleaned by `rewriteOutline` instead, which can tell a code span apart.
+	// cleaned by `rewriteHeadings` instead, which can tell a code span apart.
 	for (const field of ["title", "description"] as const) {
 		if (frontmatter[field] === undefined || page[field] === undefined) continue;
 		page[field] = withoutComments(page[field]);
@@ -39,16 +38,17 @@ export function remarkCleanPageMeta(this: { data(): unknown }) {
 		cleanFrontmatterText(meta);
 		const source = String(file.value ?? "");
 		if (!hasComments(source)) return;
-		const mdx = file.path?.endsWith(".mdx");
 		const entries = (meta.toc ?? []).map((entry) => ({ ...entry, charIndex: -1 }));
 		const page = {
 			title: meta.title,
 			frontmatter: meta.frontmatter,
-			toc: filterCommentedToc(entries, source, mdx).map(({ charIndex: _, ...entry }) => entry),
+			toc: filterCommentedToc(entries, source, isMdx(file.path)).map(
+				({ charIndex: _, ...entry }) => entry,
+			),
 			_flattenContent: source,
 			_filepath: file.path,
 		};
-		rewriteOutline(page);
+		rewriteHeadings(page);
 		meta.toc = page.toc;
 		meta.title = page.title;
 	};

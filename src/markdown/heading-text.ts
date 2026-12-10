@@ -171,7 +171,7 @@ export function scanPageHeadings(lines: string[], isContent: boolean[]): PageHea
 		if (!text && !explicitId) return;
 		headings.push({
 			depth,
-			source: raw.replace(/\s*\\?\{#[^{}]*\}\s*$/, "").trim(),
+			source: withoutExplicitId(raw),
 			text,
 			explicitId,
 			id: allocator.next(text, explicitId),
@@ -202,4 +202,9 @@ export function scanPageHeadings(lines: string[], isContent: boolean[]): PageHea
 		}
 	}
 	return headings;
+}
+
+/** A heading's source without its `{#custom-id}`. */
+export function withoutExplicitId(heading: string): string {
+	return heading.replace(EXPLICIT_ID, "").trim();
 }

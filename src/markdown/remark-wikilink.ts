@@ -11,7 +11,7 @@
 import type { Root } from "mdast";
 import type { VFile } from "vfile";
 import { normalizeFsPath } from "../shared/route-path.js";
-import { blankComments } from "./comments.js";
+import { blankComments, isMdx } from "./comments.js";
 import { getCachedContentIndex } from "./content-index.js";
 import { enabledPluginFeatures } from "./obsidian-plugins/index.js";
 import { pathUnderRoot } from "./path-containment.js";
@@ -122,7 +122,7 @@ async function renderPage(
 		file,
 		options,
 		source,
-		cleanSource: blankComments(source, currentFilePath.endsWith(".mdx")),
+		cleanSource: blankComments(source, isMdx(currentFilePath)),
 		resolveOptions: {
 			enableFuzzyMatching: options.enableFuzzyMatching,
 			enableCaseInsensitiveLookup: options.enableCaseInsensitiveLookup,

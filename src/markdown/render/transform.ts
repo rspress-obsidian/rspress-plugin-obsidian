@@ -6,7 +6,7 @@
 import type { Root } from "mdast";
 import { prepareMathEngine } from "../../math.js";
 import { processCallouts, restoreHijackedCallouts } from "../callouts.js";
-import { stripComments } from "../comments.js";
+import { isMdx, stripComments } from "../comments.js";
 import { processFootnotes } from "../footnotes.js";
 import {
 	applySoftLineBreaks,
@@ -106,7 +106,7 @@ export async function transformContent(tree: Root, ctx: RenderContext): Promise<
 	}
 
 	// An embed's source is another note, whatever the host page is.
-	const mdx = ctx.mode === "page" && ctx.file.path?.endsWith(".mdx");
+	const mdx = ctx.mode === "page" && isMdx(ctx.file.path);
 	stripComments(tree, ctx.source, mdx);
 	processCommentValues(tree);
 
