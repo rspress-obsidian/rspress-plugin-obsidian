@@ -55,11 +55,11 @@ const TABLE_DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
  * prose. Comments are the page's own (`%%` and `<!-- -->`, see
  * {@link blankComments}), so commented-out text never becomes a snippet.
  */
-export function stripMentionText(markdown: string): string {
+export function stripMentionText(markdown: string, mdx = false): string {
 	const kept: string[] = [];
 	let fence: string | null = null;
 
-	for (const line of stripLeadingFrontmatter(blankComments(markdown)).split(/\r?\n/)) {
+	for (const line of stripLeadingFrontmatter(blankComments(markdown, mdx)).split(/\r?\n/)) {
 		const fenceMatch = line.match(/^\s*(`{3,}|~{3,})/);
 		if (fenceMatch) {
 			const marker = fenceMatch[1] ?? "";

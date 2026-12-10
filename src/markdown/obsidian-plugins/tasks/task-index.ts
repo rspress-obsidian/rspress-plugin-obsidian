@@ -15,7 +15,7 @@ import {
 	parseIsoDayParts,
 } from "../../../shared/day.js";
 import { parseMomentDate } from "../../../shared/moment-format.js";
-import { blankComments } from "../../comments.js";
+import { blankComments, isMdx } from "../../comments.js";
 import type { ContentIndex, ContentPage } from "../../types.js";
 import { dayOfLocalDate, isoDay } from "./dates.js";
 import type { FilenameDates, TaskStatus } from "./settings.js";
@@ -91,7 +91,7 @@ export function parseNoteTasks(
 	// `<!-- -->` is not on the page); the line as written is the task, so an
 	// inline `%%note%%` stays in its description (as in Tasks) and is hidden
 	// when the description renders.
-	const blanked = blankComments(source);
+	const blanked = blankComments(source, isMdx(file.path));
 	const lines = blanked === source ? raw : blanked.split(/\r?\n/);
 	const isContent = getContentLineFlags(raw);
 	const tasks: Task[] = [];

@@ -17,6 +17,7 @@ import {
 	findHtmlCommentRanges,
 	removeAllComments,
 	stripComments,
+	withoutComments,
 } from "./comments";
 import { normalizePluginOptions } from "./normalize-options";
 import { extractPageLinks } from "./page-links";
@@ -423,5 +424,16 @@ describe("comments follow the page's CommonMark code boundaries", () => {
 	test("a fence inside frontmatter does not swallow the body", () => {
 		const source = "---\nnote: |\n  ```\n---\nbody %% secret %%";
 		expect(blankComments(source)).not.toContain("secret");
+	});
+});
+
+describe("withoutComments", () => {
+	test("removes both comment styles and keeps code", () => {
+		expect(withoutComments("Plan %% secret %% <!-- hidden --> 2026")).toBe("Plan 2026");
+		expect(withoutComments("Use `%% literal %%`")).toBe("Use `%% literal %%`");
+	});
+
+	test("leaves a non-string value alone", () => {
+		expect(withoutComments(2024)).toBe(2024);
 	});
 });

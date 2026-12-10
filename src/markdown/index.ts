@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import fs from "node:fs/promises";
+import fs, { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { RspressPlugin } from "@rspress/core";
 import { deferInvalidationPlugin } from "../dev-invalidation.js";
@@ -18,11 +18,13 @@ import {
 	type PublishedContentConfig,
 } from "../shared/published-content.js";
 import { type DocsRouteLocales, normalizeFsPath } from "../shared/route-path.js";
+import { buildCommentsPlugin } from "./build-comments.js";
 import {
 	blankCommentRanges,
 	filterCommentedToc,
 	findCommentRanges,
 	hasComments,
+	isMdx,
 } from "./comments.js";
 import { type ContentIndex, getCachedContentIndex } from "./content-index.js";
 import { generateDailyNoteCalendar } from "./daily-notes.js";
@@ -35,6 +37,9 @@ import {
 	mergeBuilderConfigs,
 	type PluginBuildContext,
 } from "./obsidian-plugins/index.js";
+import { rewriteHeadings } from "./outline.js";
+import { cleanPageDescription } from "./page-description.js";
+import { cleanFrontmatterText, remarkCleanPageMeta } from "./page-meta-comments.js";
 import { pathUnderRoot } from "./path-containment.js";
 import { publicDirectoryPlugin } from "./public-dir.js";
 import { rehypeRawForMdx } from "./rehype-raw-mdx.js";
@@ -176,51 +181,6 @@ function localesOf(config: LocaleConfig): DocsRouteLocales {
 		version: config.multiVersion?.default || undefined,
 		versions: config.multiVersion?.versions ?? [],
 	};
-}
-
-/** Headings whose rendered text differs from what Rspress's outline shows. */
-const OBSIDIAN_HEADING_SYNTAX = /\[\[|%%|==|\$/;
-
-/**
- * Rewrite a page's outline (and H1-derived title) to match the rendered page.
- *
- * Rspress builds the outline from its own parse of the source before any
- * plugin runs, so `## Using [[api|the API]]` was listed as raw syntax with an
- * id no element carries. The ids are recomputed with the same per-page
- * allocation the rendered headings use; the text is replaced only where
- * Obsidian syntax made it differ, so ordinary inline markdown in the outline
- * is left as Rspress renders it. Entries are paired by position with the
- * top-level `h2`–`h4` headings Rspress lists; when the two disagree on how many
- * there are, the outline is left alone rather than mislabelled.
- */
-function rewriteOutline(page: {
-	toc: Array<{ id: string; text: string; depth: number }>;
-	title?: string;
-	frontmatter?: Record<string, unknown>;
-	_flattenContent?: string;
-}): void {
-	const raw = page._flattenContent ?? "";
-	if (!raw) return;
-	const source = hasComments(raw) ? blankCommentRanges(raw, findCommentRanges(raw)) : raw;
-	const lines = source.split(/\r?\n/);
-	const headings = scanPageHeadings(lines, getContentLineFlags(lines));
-	const outline = headings.filter((h) => h.topLevel && h.depth >= 2 && h.depth <= 4);
-	if (outline.length === page.toc.length) {
-		page.toc.forEach((entry, position) => {
-			const heading = outline[position];
-			if (!heading) return;
-			entry.id = heading.id;
-			if (OBSIDIAN_HEADING_SYNTAX.test(heading.source)) entry.text = heading.text;
-		});
-	}
-	const h1 = headings.find((h) => h.topLevel && h.depth === 1);
-	if (
-		h1 &&
-		typeof page.frontmatter?.title !== "string" &&
-		OBSIDIAN_HEADING_SYNTAX.test(h1.source)
-	) {
-		page.title = h1.text;
-	}
 }
 
 /**
@@ -450,6 +410,8 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		},
 	];
 
+	const currentDocsRoot = () => docsRoot;
+
 	const plugin: RspressPlugin = {
 		name: "rspress-plugin-obsidian:markdown",
 
@@ -476,6 +438,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			{
 				plugins: [
 					deferInvalidationPlugin,
+					buildCommentsPlugin(currentDocsRoot),
 					publicDirectoryPlugin("rspress-plugin-obsidian:assets", assetStagingDir),
 					...(katexMath ? [katexStylesheetPlugin()] : []),
 				],
@@ -490,19 +453,25 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		// dropped there; the same page data feeds the outline, which
 		// `extendPageData` cleans below.
 		async modifySearchIndexData(pages, isProd) {
+			// First, while every page still has the source it was extracted from.
+			for (const page of pages) {
+				cleanFrontmatterText(page);
+				cleanPageDescription(page);
+			}
 			for (const page of pages) {
 				const content = page.content ?? "";
 				if (!hasComments(content)) continue;
-				const ranges = findCommentRanges(content);
+				const mdx = isMdx(page._filepath);
+				const ranges = findCommentRanges(content, false, mdx);
 				if (ranges.length === 0) continue;
 
 				// Blanked, not removed: Rspress's search UI maps `toc[].charIndex`
 				// into this string, so the offsets must survive the edit.
 				page.content = blankCommentRanges(content, ranges);
-				page.toc = filterCommentedToc(page.toc, content);
+				page.toc = filterCommentedToc(page.toc, content, mdx);
 			}
 			for (const page of pages) {
-				rewriteOutline(page);
+				rewriteHeadings(page);
 				titleUntitledVaultPage(page);
 			}
 			for (const feature of features) await feature.modifySearchIndexData?.(pages, isProd);
@@ -514,11 +483,12 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		// too. With the search index disabled Rspress records no toc offsets and
 		// leaves `content` empty, so the flattened source stands in.
 		async extendPageData(pageData, isProd) {
+			cleanFrontmatterText(pageData);
 			const source = pageData.content || pageData._flattenContent || "";
 			if (hasComments(source)) {
-				pageData.toc = filterCommentedToc(pageData.toc, source);
+				pageData.toc = filterCommentedToc(pageData.toc, source, isMdx(pageData._filepath));
 			}
-			rewriteOutline(pageData);
+			rewriteHeadings(pageData);
 			titleUntitledVaultPage(pageData);
 			for (const feature of features) await feature.extendPageData?.(pageData, isProd);
 
@@ -696,7 +666,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 				...(katexMath ? [KATEX_STYLESHEET_COMPONENT_PATH] : []),
 				...features.flatMap((feature) => feature.globalComponents?.() ?? []),
 			],
-			remarkPlugins: [remarkPluginTuple],
+			remarkPlugins: [remarkPluginTuple, [remarkCleanPageMeta, { getDocsRoot: currentDocsRoot }]],
 			rehypePlugins: [[rehypeRawForMdx, { getSiteBase: () => siteBase }]],
 		},
 	};

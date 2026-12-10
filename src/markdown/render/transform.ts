@@ -6,7 +6,7 @@
 import type { Root } from "mdast";
 import { prepareMathEngine } from "../../math.js";
 import { processCallouts, restoreHijackedCallouts } from "../callouts.js";
-import { stripComments } from "../comments.js";
+import { isMdx, stripComments } from "../comments.js";
 import { processFootnotes } from "../footnotes.js";
 import {
 	applySoftLineBreaks,
@@ -105,7 +105,7 @@ export async function transformContent(tree: Root, ctx: RenderContext): Promise<
 		);
 	}
 
-	stripComments(tree, ctx.source);
+	stripComments(tree, ctx.source, isMdx(ctx.currentFilePath));
 	processCommentValues(tree);
 
 	if (ctx.mode !== "fragment") {

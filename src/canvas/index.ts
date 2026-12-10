@@ -4,7 +4,7 @@ import type { RspressPlugin } from "@rspress/core";
 import { deferInvalidationPlugin } from "../dev-invalidation.js";
 import { docsRootOf } from "../docs-root.js";
 import { KATEX_STYLESHEET_PATH, katexStylesheetPlugin } from "../katex-stylesheet.js";
-import { removeAllComments } from "../markdown/comments.js";
+import { isMdx, removeAllComments } from "../markdown/comments.js";
 import {
 	buildContentIndex,
 	getCachedContentIndex,
@@ -203,7 +203,10 @@ function readNoteBody(page: ContentPage, context: PublishContext): Promise<strin
 	if (!pending) {
 		pending = readFile(page.absolutePath, "utf-8").then(
 			(content) =>
-				removeAllComments(content, { from: content.length - stripFrontmatter(content).length }),
+				removeAllComments(content, {
+					from: content.length - stripFrontmatter(content).length,
+					mdx: isMdx(page.absolutePath),
+				}),
 			() => null,
 		);
 		context.noteBodies.set(page.absolutePath, pending);
