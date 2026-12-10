@@ -6,7 +6,7 @@
 
 import type { RspressPlugin } from "@rspress/core";
 import { canvas } from "./canvas/index.js";
-import type { CanvasPluginOptions } from "./canvas/types.js";
+import type { RspressPluginCanvasOptions } from "./canvas/types.js";
 import { graphview, type RspressPluginGraphViewOptions } from "./graph/index.js";
 import { markdown } from "./markdown/index.js";
 import type { RspressPluginMarkdownOptions } from "./markdown/types.js";
@@ -36,7 +36,11 @@ export type {
 export type { DailyNotesOptions, DiagnosticMode } from "./markdown/types.js";
 export type { MathEngine } from "./math.js";
 export type { MermaidSecurityLevel } from "./mermaid/classes.js";
-export type { CanvasPluginOptions, RspressPluginGraphViewOptions, RspressPluginMarkdownOptions };
+export type {
+	RspressPluginCanvasOptions,
+	RspressPluginGraphViewOptions,
+	RspressPluginMarkdownOptions,
+};
 export { canvas, graphview, markdown };
 
 /**
@@ -64,7 +68,7 @@ export interface PluginObsidianOptions {
  */
 export type PluginObsidianBuilder = (
 	markdown: (options?: RspressPluginMarkdownOptions) => RspressPlugin,
-	canvas: (options?: CanvasPluginOptions) => RspressPlugin,
+	canvas: (options?: RspressPluginCanvasOptions) => RspressPlugin,
 	graphview: (options?: RspressPluginGraphViewOptions) => RspressPlugin,
 ) => RspressPlugin[];
 
