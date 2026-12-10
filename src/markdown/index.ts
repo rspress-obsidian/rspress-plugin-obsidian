@@ -46,7 +46,6 @@ import { remarkWikilink } from "./remark-wikilink.js";
 import { isPluginOwnedMarkdownDestination } from "./render/markdown-links.js";
 import { clearTransclusionCache } from "./render/transclusion.js";
 import { generateTagPages } from "./tag-pages.js";
-import { replacementSidebarTitle } from "./title-comments.js";
 import type {
 	RemarkPluginFactory,
 	RemarkWikiLinkPluginOptions,
@@ -410,9 +409,6 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		},
 	];
 
-	// Auto-sidebar titles to swap out, by file key; filled once routes are known.
-	const sidebarTitles = new Map<string, string>();
-
 	const plugin: RspressPlugin = {
 		name: "rspress-plugin-obsidian:markdown",
 
@@ -439,7 +435,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			{
 				plugins: [
 					deferInvalidationPlugin,
-					markdownCopyCommentsPlugin(sidebarTitles),
+					markdownCopyCommentsPlugin(() => docsRoot),
 					publicDirectoryPlugin("rspress-plugin-obsidian:assets", assetStagingDir),
 					...(katexMath ? [katexStylesheetPlugin()] : []),
 				],
@@ -462,13 +458,14 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			for (const page of pages) {
 				const content = page.content ?? "";
 				if (!hasComments(content)) continue;
-				const ranges = findCommentRanges(content);
+				const mdx = page._filepath?.endsWith(".mdx");
+				const ranges = findCommentRanges(content, false, mdx);
 				if (ranges.length === 0) continue;
 
 				// Blanked, not removed: Rspress's search UI maps `toc[].charIndex`
 				// into this string, so the offsets must survive the edit.
 				page.content = blankCommentRanges(content, ranges);
-				page.toc = filterCommentedToc(page.toc, content);
+				page.toc = filterCommentedToc(page.toc, content, mdx);
 			}
 			for (const page of pages) {
 				rewriteOutline(page);
@@ -486,7 +483,8 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			cleanFrontmatterText(pageData);
 			const source = pageData.content || pageData._flattenContent || "";
 			if (hasComments(source)) {
-				pageData.toc = filterCommentedToc(pageData.toc, source);
+				const mdx = pageData._filepath?.endsWith(".mdx");
+				pageData.toc = filterCommentedToc(pageData.toc, source, mdx);
 			}
 			rewriteOutline(pageData);
 			titleUntitledVaultPage(pageData);
@@ -600,22 +598,6 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 					routeService.routeData.delete(routePath);
 				}
 			}
-			sidebarTitles.clear();
-			await Promise.all(
-				[...routeService.routeData.values()].map(async ({ routeMeta }) => {
-					const file = routeMeta?.absolutePath;
-					if (!file || !docsRoot || !/\.mdx?$/.test(file)) return;
-					const name = path.basename(file, path.extname(file));
-					const title = replacementSidebarTitle(
-						// A route another plugin added may have no file to read.
-						await readFile(file, "utf-8").catch(() => ""),
-						name,
-					);
-					if (title === undefined) return;
-					const key = path.relative(docsRoot, file).replaceAll("\\", "/");
-					sidebarTitles.set(key.replace(/\.mdx?$/, ""), title);
-				}),
-			);
 		},
 
 		async addPages(config: { root?: string; plugins?: readonly unknown[] }): Promise<VaultPage[]> {

@@ -227,6 +227,33 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 				"excerpt.md": ["---", 'excerpt: "Shown %% PRIVATE-excerpt %%"', "---", "", "# Excerpt"],
 				"code.md": ["# `%%` syntax", "", "Body."],
 				"tip.md": ["# Tip", "", ":::tip", "Inside.", ":::", "", "Use a == b here."],
+				"described.md": ["---", 'description: "D %% PRIVATE-description %%"', "---", "", "# D"],
+				"onlycomment.md": ["# %% PRIVATE-only %%", "", "Body."],
+				"guide/index.md": [
+					"---",
+					"overviewHeaders: [2]",
+					"---",
+					"",
+					"%%",
+					"# PRIVATE-group",
+					"",
+					"%%",
+					"",
+					"# Guide",
+					"",
+				],
+				"guide/ids.mdx": [
+					"# Ids",
+					"",
+					"## A {#a}",
+					"",
+					"<div>",
+					"",
+					"    x %% PRIVATE-id %%",
+					"",
+					"</div>",
+				],
+				"mine.md": ["---", "title: Mine", "---", "", "%%", "# PRIVATE-mine", "", "%%", "", "# Not"],
 				"literals.mdx": [
 					'export const open = "<!--";',
 					"",
@@ -244,6 +271,7 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 				],
 			};
 			for (const [name, lines] of Object.entries(pages)) {
+				fs.mkdirSync(path.dirname(path.join(docs, name)), { recursive: true });
 				fs.writeFileSync(path.join(docs, name), `${lines.join("\n")}\n`);
 			}
 
@@ -275,6 +303,11 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 			expect(read("tip.html")).toContain('content="Use a == b here."');
 			expect(read("literals.md")).toContain("Visible-after");
 			expect(read("literals.md")).toContain("Last-line");
+			expect(read("literals.html")).toContain("Visible-after");
+			expect(read("literals.html")).toContain("Last-line");
+			expect(read("literals.html")).toMatch(/<title>Literals/);
+			expect(read("index.html")).toContain(">Literals<");
+			expect(read("index.html")).toContain(">Mine<");
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}

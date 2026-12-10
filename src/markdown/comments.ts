@@ -66,6 +66,8 @@ const LITERAL_CACHE_SIZE = 16_384;
 
 const mdxParser = unified().use(remarkParse).use(remarkGfm).use(remarkMdx).freeze();
 
+const HEADING_ID = /^( {0,3}#{1,6}[^\n]*?)(\{#[^{}\n]*\})(?=[ \t]*$)/gm;
+
 /** MDX nodes whose source is code, so `%%` or `<!--` in it is not a comment. */
 const MDX_CODE = new Set(["mdxjsEsm", "mdxFlowExpression", "mdxTextExpression"]);
 
@@ -78,7 +80,8 @@ const MDX_CODE = new Set(["mdxjsEsm", "mdxFlowExpression", "mdxTextExpression"])
 function mdxLiteralRanges(body: string): CommentRange[] | undefined {
 	let tree: Root;
 	try {
-		tree = mdxParser.parse(body);
+		// Rspress's `## Title {#id}` is not MDX; blanked, so offsets survive.
+		tree = mdxParser.parse(body.replace(HEADING_ID, (_, head, id) => head + " ".repeat(id.length)));
 	} catch {
 		return undefined;
 	}
@@ -131,7 +134,10 @@ function literalRanges(source: string, fragment: boolean, mdx = false): readonly
 		frontmatter > 0
 			? source.slice(0, frontmatter).replace(/[^\r\n]/g, " ") + source.slice(frontmatter)
 			: source;
-	const found = (mdx ? mdxLiteralRanges(body) : undefined) ?? markdownLiteralRanges(body);
+	let found = mdx ? mdxLiteralRanges(body) : undefined;
+	found ??= markdownLiteralRanges(body);
+	// MDX has no indented code, even when only the CommonMark parse worked.
+	if (mdx) found = found.filter(({ start }) => !/^(?: {4}|\t)/.test(body.slice(start)));
 	// The frontmatter range stays first: the parsed ones all start after it.
 	for (const range of found) ranges.push(range);
 
@@ -260,10 +266,11 @@ function countHeadings(
 	source: string,
 	ranges: CommentRange[],
 	commented: boolean,
+	mdx: boolean,
 ): Map<string, number> {
 	const lines = source.split("\n");
 	const isContent = getContentLineFlags(lines);
-	const literal = literalRanges(source, false);
+	const literal = literalRanges(source, false, mdx);
 	const offsets: number[] = [];
 	let offset = 0;
 	for (const line of lines) {
@@ -304,8 +311,8 @@ interface TocEntry {
  * what is removed is the surplus over the live headings rather than a match on
  * the text.
  */
-export function filterCommentedToc<T extends TocEntry>(toc: T[], source: string): T[] {
-	const ranges = findCommentRanges(source);
+export function filterCommentedToc<T extends TocEntry>(toc: T[], source: string, mdx = false): T[] {
+	const ranges = findCommentRanges(source, false, mdx);
 	if (ranges.length === 0 || toc.length === 0) return toc;
 
 	// Offset pass: Rspress records where a heading sits in the page content, so an
@@ -317,9 +324,9 @@ export function filterCommentedToc<T extends TocEntry>(toc: T[], source: string)
 		return byOffset.length === toc.length ? toc : byOffset;
 	}
 
-	const commented = countHeadings(source, ranges, true);
+	const commented = countHeadings(source, ranges, true, mdx);
 	if (commented.size === 0) return byOffset;
-	const live = countHeadings(source, ranges, false);
+	const live = countHeadings(source, ranges, false, mdx);
 
 	const owners = new Map<string, string>();
 	const anchors = new Map<string, string>();
@@ -377,8 +384,8 @@ export function blankCommentRanges(source: string, ranges: CommentRange[]): stri
  * kept, same length), for text that is searched or previewed rather than
  * rendered: the hover preview, the graph search, link and tag extraction.
  */
-export function blankComments(source: string): string {
-	const ranges = findCommentRanges(source);
+export function blankComments(source: string, mdx = false): string {
+	const ranges = findCommentRanges(source, false, mdx);
 	return ranges.length > 0 ? blankCommentRanges(source, ranges) : source;
 }
 
@@ -460,8 +467,8 @@ function cutTextValue(value: string, start: number, end: number, ranges: Comment
  * straddle a boundary, and drop containers a cut emptied (a heading that only
  * held commented-out text must not survive as `<h2></h2>`).
  */
-export function stripComments(tree: Root, source: string): void {
-	const ranges = findCommentRanges(source);
+export function stripComments(tree: Root, source: string, mdx = false): void {
+	const ranges = findCommentRanges(source, false, mdx);
 	if (ranges.length === 0) return;
 
 	// 1. Whole nodes inside a comment. A table cell is emptied rather than

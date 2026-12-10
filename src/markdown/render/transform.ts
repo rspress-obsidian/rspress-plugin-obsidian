@@ -105,7 +105,9 @@ export async function transformContent(tree: Root, ctx: RenderContext): Promise<
 		);
 	}
 
-	stripComments(tree, ctx.source);
+	// An embed's source is another note, whatever the host page is.
+	const mdx = ctx.mode === "page" && ctx.file.path?.endsWith(".mdx");
+	stripComments(tree, ctx.source, mdx);
 	processCommentValues(tree);
 
 	if (ctx.mode !== "fragment") {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { remarkCleanPageMeta } from "./page-meta-comments.js";
 
-function compiled(source: string, meta: object) {
+function compiled(source: string, meta: object, filePath?: string) {
 	const data = { pageMeta: structuredClone(meta) };
-	remarkCleanPageMeta.call({ data: () => data })(undefined, { value: source });
+	remarkCleanPageMeta.call({ data: () => data })(undefined, { value: source, path: filePath });
 	return data.pageMeta;
 }
 
@@ -35,5 +35,15 @@ describe("remarkCleanPageMeta", () => {
 		expect(compiled(source, { title: "%% syntax", toc: [] })).toMatchObject({
 			title: "%% syntax",
 		});
+	});
+
+	it("cleans a frontmatter description Rspress already copied", () => {
+		const meta = { description: "P %% x %%", frontmatter: { description: "P %% x %%" }, toc: [] };
+		expect(compiled("", meta)).toMatchObject({ description: "P" });
+	});
+
+	it("names a page after its file when its title is nothing but a comment", () => {
+		const meta = { title: "%% x %%", toc: [] };
+		expect(compiled("# %% x %%\n\nBody\n", meta, "/d/page.md")).toMatchObject({ title: "page" });
 	});
 });

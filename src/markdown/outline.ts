@@ -1,3 +1,4 @@
+import path from "node:path";
 import { getContentLineFlags } from "../shared/content-flags.js";
 import { blankCommentRanges, findCommentRanges, hasComments } from "./comments.js";
 import { type PageHeading, scanPageHeadings } from "./heading-text.js";
@@ -22,10 +23,14 @@ export function rewriteOutline(page: {
 	title?: string;
 	frontmatter?: Record<string, unknown>;
 	_flattenContent?: string;
+	_filepath?: string;
 }): void {
 	const raw = page._flattenContent ?? "";
 	if (!raw) return;
-	const source = hasComments(raw) ? blankCommentRanges(raw, findCommentRanges(raw)) : raw;
+	const mdx = page._filepath?.endsWith(".mdx");
+	const source = hasComments(raw)
+		? blankCommentRanges(raw, findCommentRanges(raw, false, mdx))
+		: raw;
 	const lines = source.split(/\r?\n/);
 	const rawLines = raw.split(/\r?\n/);
 	const headings = scanPageHeadings(lines, getContentLineFlags(lines));
@@ -44,7 +49,12 @@ export function rewriteOutline(page: {
 	// Rspress titled the page from the first `#` heading, hidden or not.
 	if (page.frontmatter?.title) return;
 	const isTitle = (h: PageHeading): boolean => h.topLevel && h.depth === 1;
-	const written = scanPageHeadings(rawLines, getContentLineFlags(rawLines)).find(isTitle);
+	// Found on the raw line: `# %% x %%` has no text left to be a heading with.
+	const isContent = getContentLineFlags(rawLines);
+	const written = rawLines.findIndex((line, i) => isContent[i] && /^ {0,3}#(?:[ \t]|$)/.test(line));
 	const shown = headings.find(isTitle);
-	if (written && (written.line !== shown?.line || differs(shown))) page.title = shown?.text ?? "";
+	const hidden = written !== -1 && written !== shown?.line;
+	if (!hidden && !(shown && differs(shown))) return;
+	// Never empty: `llms.txt` re-reads the raw heading for a page with no title.
+	page.title = shown?.text || path.basename(page._filepath ?? "").replace(/\.mdx?$/, "");
 }
