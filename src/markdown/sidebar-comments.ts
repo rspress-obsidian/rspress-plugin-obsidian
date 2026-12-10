@@ -1,14 +1,19 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { frontmatterLength } from "../shared/content-flags.js";
-import { hasComments, isMdx, removeAllComments, withoutComments } from "./comments.js";
-import { withoutExplicitId } from "./heading-text.js";
+import { frontmatterLength, getContentLineFlags } from "../shared/content-flags.js";
+import {
+	blankComments,
+	findCommentRanges,
+	hasComments,
+	isMdx,
+	withoutComments,
+} from "./comments.js";
+import { scanPageHeadings, withoutExplicitId } from "./heading-text.js";
+import { fallbackTitle } from "./outline.js";
 
-/** The title Rspress's auto sidebar picks: the first `# …` line, comments and all. */
-function sidebarHeading(body: string): string | undefined {
-	const match = body.match(/^#\s+(.*?)\n$/m) ?? body.match(/^#\s+(.*)$/m);
-	const heading = match?.[1];
-	return heading === undefined ? undefined : withoutExplicitId(heading);
+/** The `# …` line Rspress's auto sidebar takes its title from, comments and all. */
+function sidebarLine(body: string): RegExpMatchArray | null {
+	return body.match(/^#\s+(.*?)\n$/m) ?? body.match(/^#\s+(.*)$/m);
 }
 
 /** A sidebar entry's title as Rspress picked it, and what to show instead. */
@@ -17,27 +22,36 @@ export interface SidebarTitle {
 	shown: string;
 }
 
+/** The first `#` heading a reader sees, never a `#` line inside code. */
+function visibleTitle(source: string, mdx: boolean): string | undefined {
+	const lines = blankComments(source, mdx).split(/\r?\n/);
+	const headings = scanPageHeadings(lines, getContentLineFlags(lines));
+	return headings.find((h) => h.topLevel && h.depth === 1)?.text;
+}
+
 /**
- * Set when the auto sidebar would pick a `# …` line a comment hides. Cutting
- * comments from the entry's own text cannot help there: the delimiters may be
- * on other lines. A title the author set in frontmatter is left alone.
+ * Set when a comment hides the line the auto sidebar picks, or runs past it.
+ * Cutting comments from the entry's own text cannot help there, because a
+ * delimiter is on another line. A frontmatter `title` is left alone.
  */
 export function replacementSidebarTitle(
 	source: string,
-	fileName: string,
+	fileKey: string,
 	mdx = false,
 ): SidebarTitle | undefined {
 	if (!hasComments(source)) return undefined;
 	const frontmatter = frontmatterLength(source);
 	if (/^title:[ \t]*\S/m.test(source.slice(0, frontmatter))) return undefined;
-	const picked = sidebarHeading(source.slice(frontmatter));
-	const visible = removeAllComments(source, { mdx }).slice(frontmatter);
-	const shown = visible
-		.match(/^#[ \t]+(?=\S)(.*)$/m)?.[1]
-		?.replace(/\s+/g, " ")
-		.trim();
-	if (picked === undefined || withoutComments(picked) === shown) return undefined;
-	return { picked, shown: shown || fileName };
+	const line = sidebarLine(source.slice(frontmatter));
+	if (line?.[1] === undefined) return undefined;
+	const picked = withoutExplicitId(line[1]);
+	const start = frontmatter + (line.index ?? 0);
+	const end = start + line[0].trimEnd().length;
+	const isSplit = findCommentRanges(source, false, mdx).some(
+		(range) => range.start < end && range.end > start && (range.start <= start || range.end > end),
+	);
+	if (!isSplit && withoutComments(picked) !== "") return undefined;
+	return { picked, shown: visibleTitle(source, mdx) || fallbackTitle(fileKey) };
 }
 
 /** The replacement for the page a sidebar entry's `_fileKey` names. */
@@ -55,7 +69,7 @@ export function readSidebarTitle(
 			continue;
 		}
 		onRead(file);
-		return replacementSidebarTitle(source, path.basename(fileKey), isMdx(file));
+		return replacementSidebarTitle(source, fileKey, isMdx(file));
 	}
 	return undefined;
 }
@@ -64,14 +78,14 @@ type Replacement = (fileKey: string) => SidebarTitle | undefined;
 
 function cleanEntries(node: unknown, replacement: Replacement): void {
 	if (typeof node !== "object" || node === null) return;
-	const entry = node as { text?: unknown; description?: unknown; _fileKey?: unknown };
-	if (typeof entry.text === "string") {
-		const found = typeof entry._fileKey === "string" ? replacement(entry._fileKey) : undefined;
+	const entry = node as Record<string, unknown>;
+	const found = typeof entry._fileKey === "string" ? replacement(entry._fileKey) : undefined;
+	for (const [field, value] of Object.entries(entry)) {
+		if (typeof value !== "string") cleanEntries(value, replacement);
 		// Only Rspress's own pick is replaced: a `_meta.json` label stays.
-		entry.text = found?.picked === entry.text ? found.shown : withoutComments(entry.text);
+		else if (field === "text" && value === found?.picked) entry[field] = found.shown;
+		else if (field !== "link" && field !== "_fileKey") entry[field] = withoutComments(value);
 	}
-	if (entry.description !== undefined) entry.description = withoutComments(entry.description);
-	for (const value of Object.values(entry)) cleanEntries(value, replacement);
 }
 
 /** Clean every sidebar and nav entry in the `virtual-site-data` module. */

@@ -410,6 +410,8 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		},
 	];
 
+	const currentDocsRoot = () => docsRoot;
+
 	const plugin: RspressPlugin = {
 		name: "rspress-plugin-obsidian:markdown",
 
@@ -436,7 +438,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			{
 				plugins: [
 					deferInvalidationPlugin,
-					buildCommentsPlugin(() => docsRoot),
+					buildCommentsPlugin(currentDocsRoot),
 					publicDirectoryPlugin("rspress-plugin-obsidian:assets", assetStagingDir),
 					...(katexMath ? [katexStylesheetPlugin()] : []),
 				],
@@ -664,7 +666,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 				...(katexMath ? [KATEX_STYLESHEET_COMPONENT_PATH] : []),
 				...features.flatMap((feature) => feature.globalComponents?.() ?? []),
 			],
-			remarkPlugins: [remarkPluginTuple, remarkCleanPageMeta],
+			remarkPlugins: [remarkPluginTuple, [remarkCleanPageMeta, { getDocsRoot: currentDocsRoot }]],
 			rehypePlugins: [[rehypeRawForMdx, { getSiteBase: () => siteBase }]],
 		},
 	};

@@ -1,8 +1,7 @@
+import path from "node:path";
+import { stripValueComments } from "../shared/frontmatter.js";
 import { filterCommentedToc, hasComments, isMdx, withoutComments } from "./comments.js";
 import { rewriteHeadings } from "./outline.js";
-
-/** Frontmatter fields the theme shows as text. */
-const SHOWN_FIELDS = ["title", "description", "excerpt"];
 
 interface PageText {
 	title?: string;
@@ -10,13 +9,12 @@ interface PageText {
 	frontmatter?: Record<string, unknown>;
 }
 
-/** Cut comments from the frontmatter text a page publishes, and its title. */
+/** Cut comments from a page's frontmatter, and the title and description. */
 export function cleanFrontmatterText(page: PageText): void {
 	const { frontmatter } = page;
 	if (!frontmatter) return;
-	for (const field of SHOWN_FIELDS) {
-		if (field in frontmatter) frontmatter[field] = withoutComments(frontmatter[field]);
-	}
+	// In place: Rspress holds this object and publishes it as it ends up.
+	stripValueComments(frontmatter);
 	// Rspress copied these two before any hook ran. A title from an `# H1` is
 	// cleaned by `rewriteHeadings` instead, which can tell a code span apart.
 	for (const field of ["title", "description"] as const) {
@@ -29,8 +27,15 @@ interface CompiledMeta extends PageText {
 	toc?: Array<{ id: string; text: string; depth: number }>;
 }
 
+function relativeToDocs(filePath = "", docsRoot?: string): string {
+	return docsRoot ? path.relative(docsRoot, filePath) : path.basename(filePath);
+}
+
 /** Remark plugin for the metadata Rspress compiles into each page's module. */
-export function remarkCleanPageMeta(this: { data(): unknown }) {
+export function remarkCleanPageMeta(
+	this: { data(): unknown },
+	{ getDocsRoot }: { getDocsRoot?: () => string | undefined } = {},
+) {
 	const data = this.data() as { pageMeta?: CompiledMeta };
 	return (_tree: unknown, file: { value?: unknown; path?: string }) => {
 		const meta = data.pageMeta;
@@ -47,6 +52,7 @@ export function remarkCleanPageMeta(this: { data(): unknown }) {
 			),
 			_flattenContent: source,
 			_filepath: file.path,
+			_relativePath: relativeToDocs(file.path, getDocsRoot?.()),
 		};
 		rewriteHeadings(page);
 		meta.toc = page.toc;

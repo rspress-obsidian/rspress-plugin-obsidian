@@ -18,7 +18,7 @@ import {
 import { normalizeLookupValue, normalizeUnicode, stripMarkdownFormatting } from "../shared/slug.js";
 import { INLINE_BLOCK_ID, STANDALONE_BLOCK_ID } from "../shared/transclusion.js";
 import { collectBacklinks } from "./backlinks.js";
-import { blankCommentRanges, findCommentRanges, hasComments } from "./comments.js";
+import { blankCommentRanges, findCommentRanges, hasComments, isMdx } from "./comments.js";
 import { extractDataviewMetadata } from "./dataview-metadata.js";
 import { scanPageHeadings } from "./heading-text.js";
 import { rememberMentionSources, stripMentionText } from "./mentions.js";
@@ -447,11 +447,13 @@ async function buildContentPage(
 	// Comments are blanked (not removed) once, up front: a heading, block id,
 	// link, tag or preview inside one is not on the published page.
 	const visible = hasComments(markdown)
-		? blankCommentRanges(markdown, findCommentRanges(markdown))
+		? blankCommentRanges(markdown, findCommentRanges(markdown, false, isMdx(file.relativePath)))
 		: markdown;
 	const lines = visible.split(/\r?\n/);
 	const isContent = getContentLineFlags(lines);
-	const links = extractPageLinksFrom(lines, isContent, metadata.frontmatter);
+	const links = extractPageLinksFrom(lines, isContent, metadata.frontmatter, {
+		mdx: isMdx(file.relativePath),
+	});
 	// An Excalidraw note's `# Excalidraw Data` / `## Text Elements` headings are
 	// the plugin's storage, not the note's outline: they would title the note
 	// "Excalidraw Data" in backlinks and the graph. Links and `^element` ids in
@@ -512,7 +514,10 @@ async function buildContentPage(
 		// ponytail: 20k chars of stripped body per page while the feature is on —
 		// enough for a mention at the end of a long note; the ceiling is here so a
 		// vault of 10k notes cannot pin hundreds of MB.
-		entry.mentionText = stripMentionText(markdown).slice(0, MAX_MENTION_TEXT);
+		entry.mentionText = stripMentionText(markdown, isMdx(file.relativePath)).slice(
+			0,
+			MAX_MENTION_TEXT,
+		);
 	}
 	parsedFiles?.set(file.absolutePath, entry);
 

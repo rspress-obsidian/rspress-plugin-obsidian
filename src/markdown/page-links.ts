@@ -257,9 +257,9 @@ function collectPropertyLinks(
  * Comments are found by `comments.ts`, which already skips code spans (a `%%`
  * inside one is literal text in Obsidian).
  */
-function proseText(lines: string[], isContent: boolean[]): string {
+function proseText(lines: string[], isContent: boolean[], mdx?: boolean): string {
 	const content = lines.map((line, index) => (isContent[index] ? line : "")).join("\n");
-	return blank(blankComments(content), CODE_SPAN);
+	return blank(blankComments(content, mdx), CODE_SPAN);
 }
 
 /** Links and tags of one note; see {@link PageLinks}. */
@@ -276,6 +276,8 @@ export function extractPageLinks(markdown: string, options: PageLinkOptions = {}
 
 /** How a consumer wants links ordered and repeated; see {@link extractPageLinksFrom}. */
 export interface PageLinkOptions {
+	/** The note is `.mdx`, so comments are found by its rules. */
+	mdx?: boolean;
 	/**
 	 * Drop a link that repeats an earlier one (same target, embed flag and
 	 * subpath). Default `true`: the site model counts a link once. Obsidian's
@@ -296,7 +298,7 @@ export function extractPageLinksFrom(
 	frontmatter: Record<string, unknown>,
 	options: PageLinkOptions = {},
 ): PageLinks {
-	const prose = proseText(lines, isContent);
+	const prose = proseText(lines, isContent, options.mdx);
 	const body: ParsedWikiLink[] = [];
 	const property: ParsedWikiLink[] = [];
 	/** Body records with where their link starts, so `fileLinks` is source order. */

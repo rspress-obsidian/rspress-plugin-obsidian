@@ -254,6 +254,34 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 					"</div>",
 				],
 				"mine.md": ["---", "title: Mine", "---", "", "%%", "# PRIVATE-mine", "", "%%", "", "# Not"],
+				"fields.md": [
+					"---",
+					'title: "Fields %% PRIVATE-fmtitle %%"',
+					'author: "Ann %% PRIVATE-author %%"',
+					'tags: ["t %% PRIVATE-tag %%"]',
+					"---",
+					"",
+					"Body.",
+				],
+				"home.md": ["---", "pageType: home", "hero:", "  name: 'N %% PRIVATE-hero %%'", "---"],
+				"_part.mdx": ["Partial-shown %% PRIVATE-partial %%"],
+				"imports.mdx": ['import Part from "./_part.mdx";', "", "# Imports", "", "<Part />"],
+				"idtitle.md": ["# Kept {#top}", "", "%% PRIVATE-note %%"],
+				"fenced.md": [
+					"%%",
+					"# PRIVATE-older",
+					"",
+					"%%",
+					"",
+					"```sh",
+					"# run this",
+					"```",
+					"",
+					"# Real",
+					"",
+				],
+				"folder/index.md": ["# %% PRIVATE-draft %%", "", "Body."],
+				"percent.mdx": ["# Percent", "", "A plain intro.", "", "```c", 'printf("%%");', "```"],
 				"literals.mdx": [
 					'export const open = "<!--";',
 					"",
@@ -308,6 +336,12 @@ describe.skipIf(!enabled)("comments never reach any published file", () => {
 			expect(read("literals.html")).toMatch(/<title>Literals/);
 			expect(read("index.html")).toContain(">Literals<");
 			expect(read("index.html")).toContain(">Mine<");
+			expect(read("index.html")).toContain(">Kept<");
+			expect(read("index.html")).toContain(">Real<");
+			expect(read("index.html")).not.toContain(">run this<");
+			expect(read("imports.html")).toContain("Partial-shown");
+			expect(read("folder/index.html")).toMatch(/<title>folder/);
+			expect(read("percent.html")).toContain('content="A plain intro.');
 		} finally {
 			fs.rmSync(root, { recursive: true, force: true });
 		}

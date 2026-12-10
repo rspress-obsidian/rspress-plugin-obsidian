@@ -8,7 +8,7 @@ import { getContentLineFlags } from "../../shared/content-flags.js";
 import { escapeHtmlAttribute } from "../../shared/escape.js";
 import { stripFrontmatter } from "../../shared/frontmatter.js";
 import { extractBlockSection } from "../../shared/transclusion.js";
-import { blankComments } from "../comments.js";
+import { blankComments, isMdx } from "../comments.js";
 import { type PageHeading, scanPageHeadings } from "../heading-text.js";
 import { withSiteBase } from "../media.js";
 import {
@@ -70,9 +70,9 @@ function transclusionCacheFor(options: NormalizedPluginOptions): Map<string, Tra
 }
 
 /** A note's headings with their ids, found the way the content index finds them. */
-function pageHeadings(content: string): PageHeading[] {
+function pageHeadings(content: string, mdx: boolean): PageHeading[] {
 	const lines = content.split(/\r?\n/);
-	return scanPageHeadings(blankComments(content).split(/\r?\n/), getContentLineFlags(lines));
+	return scanPageHeadings(blankComments(content, mdx).split(/\r?\n/), getContentLineFlags(lines));
 }
 
 /**
@@ -84,9 +84,10 @@ function pageHeadings(content: string): PageHeading[] {
 function extractHeadingSectionById(
 	content: string,
 	id: string,
+	mdx: boolean,
 ): { section: string; ids: string[] } | undefined {
 	const lines = content.split(/\r?\n/);
-	const headings = pageHeadings(content);
+	const headings = pageHeadings(content, mdx);
 	const position = headings.findIndex((heading) => heading.id === id);
 	const heading = headings[position];
 	if (!heading) return undefined;
@@ -153,14 +154,19 @@ export async function renderPageEmbed(
 		const subpath = parsedEmbed.subpath;
 		if (subpath?.kind === "heading") {
 			const id = resolveHeadingSlug(targetPage, subpath.value);
-			const found = id === undefined ? undefined : extractHeadingSectionById(content, id);
+			const found =
+				id === undefined
+					? undefined
+					: extractHeadingSectionById(content, id, isMdx(targetPage.absolutePath));
 			section = found?.section;
 			headingIds = found?.ids;
 		} else if (subpath?.kind === "block") {
 			section = extractBlockSection(content, subpath.value);
 		} else {
 			section = stripFrontmatter(content);
-			headingIds = pageHeadings(content).map((heading) => heading.id);
+			headingIds = pageHeadings(content, isMdx(targetPage.absolutePath)).map(
+				(heading) => heading.id,
+			);
 		}
 		if (section === undefined) {
 			const available =
@@ -195,7 +201,7 @@ export async function renderPageEmbed(
 			await ctx.transform(tree, {
 				...ctx,
 				source: section,
-				cleanSource: blankComments(section),
+				cleanSource: blankComments(section, isMdx(targetPage.absolutePath)),
 				currentPage: targetPage,
 				indexed: true,
 				index,

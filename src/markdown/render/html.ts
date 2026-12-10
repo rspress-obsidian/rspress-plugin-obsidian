@@ -7,7 +7,7 @@ import type { Root } from "mdast";
 import rehypeStringify from "rehype-stringify";
 import remarkRehype from "remark-rehype";
 import { unified } from "unified";
-import { blankComments } from "../comments.js";
+import { blankComments, isMdx } from "../comments.js";
 import { parseObsidianMarkdown } from "../syntax.js";
 import type { ContentPage } from "../types.js";
 import { visit } from "../visit.js";
@@ -53,7 +53,7 @@ export async function renderInlineHtml(markdown: string, ctx: RenderContext): Pr
 	await ctx.transform(tree, {
 		...ctx,
 		source: markdown,
-		cleanSource: blankComments(markdown),
+		cleanSource: blankComments(markdown, isMdx(ctx.currentFilePath)),
 		mode: "fragment",
 		wholeNote: false,
 	});
@@ -80,7 +80,7 @@ export async function renderBlockHtml(
 	await ctx.transform(tree, {
 		...target,
 		source: markdown,
-		cleanSource: blankComments(markdown),
+		cleanSource: blankComments(markdown, isMdx(page.absolutePath)),
 		mode: "embed",
 		wholeNote: false,
 		depth: ctx.depth + 1,

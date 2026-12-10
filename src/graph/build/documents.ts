@@ -1,5 +1,6 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { isMdx } from "../../markdown/comments.js";
 import { getCachedContentIndex } from "../../markdown/content-index.js";
 import { extractPageLinks } from "../../markdown/page-links.js";
 import { isPathInsideRoot } from "../../markdown/path-containment.js";
@@ -269,7 +270,7 @@ export async function loadGraphDocuments(
 				const relativePath = normalizeFsPath(
 					path.relative(plan.docsIndex.rootDir, route.absolutePath),
 				);
-				const { outlinks, tags } = extractPageLinks(source);
+				const { outlinks, tags } = extractPageLinks(source, { mdx: isMdx(route.absolutePath) });
 				return {
 					...base,
 					label: frontmatterTitle(source) ?? fileLabel(relativePath, route.routePath),

@@ -8,6 +8,6 @@ import { stripFrontmatter } from "../../shared/frontmatter.js";
  * neither the hover preview nor the graph search may surface them. They are
  * found in the whole note, frontmatter included, the way the page finds them.
  */
-export function toVisibleSource(source: string): string {
-	return stripFrontmatter(blankComments(source));
+export function toVisibleSource(source: string, mdx = false): string {
+	return stripFrontmatter(blankComments(source, mdx));
 }

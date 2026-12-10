@@ -8,11 +8,13 @@
  * documented stage order; a transcluded note and a callout title run the same
  * stages, so a construct renders the same wherever it is written.
  */
+
 import type { Root } from "mdast";
 import type { VFile } from "vfile";
 import { normalizeFsPath } from "../shared/route-path.js";
-import { blankComments, isMdx } from "./comments.js";
+import { blankComments, isMdx, stripComments } from "./comments.js";
 import { getCachedContentIndex } from "./content-index.js";
+import { processCommentValues } from "./inline-passes.js";
 import { enabledPluginFeatures } from "./obsidian-plugins/index.js";
 import { pathUnderRoot } from "./path-containment.js";
 import {
@@ -115,6 +117,9 @@ async function renderPage(
 			"",
 			`File "${currentFilePath}" not found in content index — wikilink processing skipped.`,
 		);
+		// An imported `_partial.mdx` lands here, and its comments are as private.
+		stripComments(tree, source, isMdx(currentFilePath));
+		processCommentValues(tree);
 		return;
 	}
 

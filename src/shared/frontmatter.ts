@@ -85,9 +85,11 @@ export function parseFrontmatter(markdown: string): ParsedFrontmatter {
 	}
 
 	const { data } = matter(markdown, { engines: SAFE_FRONTMATTER_ENGINES });
+	// YAML happily parses a bare scalar, which is not a frontmatter object.
+	const record = typeof data === "object" && data !== null && !Array.isArray(data) ? data : {};
+	stripValueComments(record);
 	return {
-		// YAML happily parses a bare scalar, which is not a frontmatter object.
-		data: typeof data === "object" && data !== null && !Array.isArray(data) ? data : {},
+		data: record,
 		language,
 	};
 }
@@ -116,4 +118,35 @@ export function isPublishedProperty(value: unknown): boolean {
  */
 export function stripFrontmatter(markdown: string): string {
 	return markdown.slice(frontmatterLength(markdown));
+}
+
+/** A code span (kept), or a comment that is both opened and closed. */
+const CODE_OR_CLOSED_COMMENT = /(`+)[\s\S]*?\1|[ \t]*(?:%%[\s\S]*?%%|<!--[\s\S]*?-->)/g;
+
+/**
+ * `text` without its closed comments. A lone `%%` stays: frontmatter holds
+ * format strings and percentages, which an unclosed-comment rule would eat.
+ */
+export function cutClosedComments(text: string): string {
+	return text.replace(CODE_OR_CLOSED_COMMENT, (match, ticks?: string) => (ticks ? match : ""));
+}
+
+/**
+ * {@link cutClosedComments} on every string of a parsed frontmatter value, in
+ * place and visiting each object once: YAML aliases share objects, so copying
+ * them grows exponentially, and an anchor may even contain itself.
+ */
+export function stripValueComments(value: unknown, seen = new Set<object>()): void {
+	if (value === null || typeof value !== "object" || seen.has(value)) return;
+	seen.add(value);
+	const record = value as Record<string, unknown>;
+	for (const key of Object.keys(record)) {
+		const item = record[key];
+		if (typeof item !== "string") {
+			stripValueComments(item, seen);
+			continue;
+		}
+		const cleaned = cutClosedComments(item);
+		if (cleaned !== item) record[key] = cleaned.trim();
+	}
 }

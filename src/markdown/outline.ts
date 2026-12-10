@@ -13,6 +13,7 @@ interface HeadedPage {
 	frontmatter?: Record<string, unknown>;
 	_flattenContent?: string;
 	_filepath?: string;
+	_relativePath?: string;
 }
 
 /** A page's headings as rendered, beside the lines they were written on. */
@@ -54,6 +55,13 @@ function rewriteEntries(toc: HeadedPage["toc"], { headings, differs }: ReadHeadi
 	});
 }
 
+/** What to call a page whose every title is hidden: its file, or its folder. */
+export function fallbackTitle(relativePath: string): string {
+	const parts = relativePath.replace(/\.mdx?$/, "").split(/[\\/]/);
+	const name = parts.pop() ?? "";
+	return name === "index" ? parts.pop() || "Home" : name;
+}
+
 /** Rspress titled the page from the first `#` heading, hidden or not. */
 function rewriteTitle(page: HeadedPage, { headings, rawLines, differs }: ReadHeadings): void {
 	if (page.frontmatter?.title) return;
@@ -64,7 +72,8 @@ function rewriteTitle(page: HeadedPage, { headings, rawLines, differs }: ReadHea
 	const isHidden = written !== -1 && written !== shown?.line;
 	if (!isHidden && !(shown && differs(shown))) return;
 	// Never empty: `llms.txt` re-reads the raw heading for a page with no title.
-	page.title = shown?.text || path.basename(page._filepath ?? "").replace(/\.mdx?$/, "");
+	page.title =
+		shown?.text || fallbackTitle(page._relativePath ?? path.basename(page._filepath ?? ""));
 }
 
 /**

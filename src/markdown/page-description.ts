@@ -7,7 +7,7 @@
  * `##` — as a reader sees it.
  */
 import type { Root, RootContent } from "mdast";
-import { hasComments, isMdx, removeAllComments } from "./comments.js";
+import { findCommentRanges, hasComments, isMdx, removeAllComments } from "./comments.js";
 import { wikiLinkDisplayText } from "./labels.js";
 import { findWikilinkMatches, parseWikiLink } from "./parse-wikilink.js";
 import { parseObsidianMarkdown } from "./syntax.js";
@@ -86,7 +86,8 @@ export function cleanPageDescription(page: DescribedPage): void {
 	if (!commented && !OBSIDIAN_SYNTAX.test(page.description)) return;
 	// MDX is not read by this parser: drop a description that may hold a comment.
 	if (isMdx(page._filepath)) {
-		if (commented) page.description = undefined;
+		// A `%%` inside code is no comment, and must not cost the description.
+		if (findCommentRanges(source, true, true).length > 0) page.description = undefined;
 		return;
 	}
 	page.description = describe(source) || undefined;
