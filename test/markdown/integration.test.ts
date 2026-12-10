@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
+import { build } from "@rspress/core";
+import { markdown } from "../../dist/index.js";
 
 // End-to-end check of the real Rspress build output. Opt-in: build the docs
 // first (`bun run docs:build`), then run
@@ -189,4 +191,51 @@ describe.skipIf(!enabled)("rspress build integration", () => {
 
 		expect(missing).toEqual([]);
 	});
+});
+
+// A site of its own: the docs show comment syntax on purpose, so only a vault
+// written for this can be searched for text that must never be published.
+describe.skipIf(!enabled)("comments never reach any published file", () => {
+	test("body, headings, title, description, sidebar and Markdown copies", async () => {
+		const root = fs.mkdtempSync(path.join(import.meta.dir, ".leak-"));
+		const docs = path.join(root, "docs");
+		const outDir = path.join(root, "out");
+		try {
+			fs.mkdirSync(docs);
+			fs.writeFileSync(path.join(root, "rspress.config.ts"), "");
+			fs.writeFileSync(path.join(docs, "index.md"), "# Home\n\nWelcome.\n");
+			fs.writeFileSync(
+				path.join(docs, "note.md"),
+				"# Plan %% PRIVATE-title %%\r\n\r\nPublic %% PRIVATE-lead %% words <!-- PRIVATE-html -->.\r\n\r\n## Next <!-- PRIVATE-heading -->\r\n\r\n%%\r\nPRIVATE-block\r\n%%\r\n",
+			);
+			fs.writeFileSync(path.join(docs, "page.mdx"), "# MDX %% PRIVATE-mdx %%\n\nShown.\n");
+
+			// As `rspress build` runs: `bun test` sets "test", which adds source maps.
+			const mode = process.env.NODE_ENV;
+			process.env.NODE_ENV = "production";
+			try {
+				await build({
+					docDirectory: docs,
+					// Only named, for the bundler cache key; the config is passed inline.
+					configFilePath: path.join(root, "rspress.config.ts"),
+					config: { root: docs, outDir, llms: true, plugins: [markdown()] },
+				});
+			} finally {
+				process.env.NODE_ENV = mode;
+			}
+
+			const files = (fs.readdirSync(outDir, { recursive: true }) as string[]).filter((name) =>
+				fs.statSync(path.join(outDir, name)).isFile(),
+			);
+			// The copies must exist, or the search below proves nothing about them.
+			expect(files).toContain("note.md");
+			expect(files).toContain("llms-full.txt");
+			const leaking = files.filter((name) =>
+				fs.readFileSync(path.join(outDir, name), "utf-8").includes("PRIVATE-"),
+			);
+			expect(leaking).toEqual([]);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	}, 120_000);
 });

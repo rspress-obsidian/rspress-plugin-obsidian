@@ -28,6 +28,7 @@ import { type ContentIndex, getCachedContentIndex } from "./content-index.js";
 import { generateDailyNoteCalendar } from "./daily-notes.js";
 import { scanPageHeadings } from "./heading-text.js";
 import { linkContentIndexes } from "./linked-indexes.js";
+import { markdownCopyCommentsPlugin } from "./markdown-copy-comments.js";
 import { isPluginOwnedImageUrl } from "./media.js";
 import { normalizePluginOptions } from "./normalize-options.js";
 import {
@@ -35,6 +36,7 @@ import {
 	mergeBuilderConfigs,
 	type PluginBuildContext,
 } from "./obsidian-plugins/index.js";
+import { cleanPageDescription } from "./page-description.js";
 import { pathUnderRoot } from "./path-containment.js";
 import { publicDirectoryPlugin } from "./public-dir.js";
 import { rehypeRawForMdx } from "./rehype-raw-mdx.js";
@@ -42,6 +44,7 @@ import { remarkWikilink } from "./remark-wikilink.js";
 import { isPluginOwnedMarkdownDestination } from "./render/markdown-links.js";
 import { clearTransclusionCache } from "./render/transclusion.js";
 import { generateTagPages } from "./tag-pages.js";
+import { remarkCleanPageTitle, withoutComments } from "./title-comments.js";
 import type {
 	RemarkPluginFactory,
 	RemarkWikiLinkPluginOptions,
@@ -476,6 +479,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			{
 				plugins: [
 					deferInvalidationPlugin,
+					markdownCopyCommentsPlugin,
 					publicDirectoryPlugin("rspress-plugin-obsidian:assets", assetStagingDir),
 					...(katexMath ? [katexStylesheetPlugin()] : []),
 				],
@@ -490,6 +494,8 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 		// dropped there; the same page data feeds the outline, which
 		// `extendPageData` cleans below.
 		async modifySearchIndexData(pages, isProd) {
+			// First, while every page still has the source it was extracted from.
+			for (const page of pages) cleanPageDescription(page);
 			for (const page of pages) {
 				const content = page.content ?? "";
 				if (!hasComments(content)) continue;
@@ -503,6 +509,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 			}
 			for (const page of pages) {
 				rewriteOutline(page);
+				page.title = withoutComments(page.title);
 				titleUntitledVaultPage(page);
 			}
 			for (const feature of features) await feature.modifySearchIndexData?.(pages, isProd);
@@ -519,6 +526,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 				pageData.toc = filterCommentedToc(pageData.toc, source);
 			}
 			rewriteOutline(pageData);
+			pageData.title = withoutComments(pageData.title);
 			titleUntitledVaultPage(pageData);
 			for (const feature of features) await feature.extendPageData?.(pageData, isProd);
 
@@ -696,7 +704,7 @@ export function markdown(options: RspressPluginMarkdownOptions = {}): RspressPlu
 				...(katexMath ? [KATEX_STYLESHEET_COMPONENT_PATH] : []),
 				...features.flatMap((feature) => feature.globalComponents?.() ?? []),
 			],
-			remarkPlugins: [remarkPluginTuple],
+			remarkPlugins: [remarkPluginTuple, remarkCleanPageTitle],
 			rehypePlugins: [[rehypeRawForMdx, { getSiteBase: () => siteBase }]],
 		},
 	};
