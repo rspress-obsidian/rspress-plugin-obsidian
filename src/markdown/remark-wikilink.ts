@@ -122,7 +122,7 @@ async function renderPage(
 		file,
 		options,
 		source,
-		cleanSource: blankComments(source),
+		cleanSource: blankComments(source, currentFilePath.endsWith(".mdx")),
 		resolveOptions: {
 			enableFuzzyMatching: options.enableFuzzyMatching,
 			enableCaseInsensitiveLookup: options.enableCaseInsensitiveLookup,

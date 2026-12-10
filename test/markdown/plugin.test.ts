@@ -3159,7 +3159,7 @@ describe("wikilink API", () => {
 
 		expect(plugin.name).toBe("rspress-plugin-obsidian:markdown");
 		expect(plugin.markdown?.remarkPlugins).toBeArray();
-		expect(plugin.markdown?.remarkPlugins).toHaveLength(1);
+		expect(plugin.markdown?.remarkPlugins).toHaveLength(2);
 		expect(plugin.config).toBeFunction();
 	});
 
