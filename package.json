@@ -203,7 +203,7 @@
 		"react-force-graph-2d": "^1.29.3",
 		"react-router-dom": "^7.18.7",
 		"remark-stringify": "^11.0.0",
-		"semantic-release": "^25.0.9",
+		"semantic-release": "^26.0.2",
 		"serve": "^14.2.8",
 		"tsup": "^9.0.0",
 		"typescript": "^7.0.2",
